@@ -24,6 +24,7 @@ import (
 	v1alpha1 "github.com/wildbitca/provider-upjet-cloudflare/apis/namespaced/workers/v1alpha1"
 	features "github.com/wildbitca/provider-upjet-cloudflare/internal/features"
 
+	workeraccess "github.com/wildbitca/provider-upjet-cloudflare/internal/workeraccess"
 	workerartifactrefs "github.com/wildbitca/provider-upjet-cloudflare/internal/workerartifact"
 )
 
@@ -53,6 +54,7 @@ func Setup(mgr ctrl.Manager, o tjcontroller.Options) error {
 	for _, i := range o.Provider.Resources["cloudflare_workers_script"].InitializerFns {
 		initializers = append(initializers, i(mgr.GetClient()))
 	}
+	initializers = append(initializers, workeraccess.NewInitializer(mgr.GetAPIReader()))
 	eventHandler := handler.NewEventHandler(handler.WithLogger(o.Logger.WithValues("gvk", v1alpha1.Script_GroupVersionKind)))
 	ac := tjcontroller.NewAPICallbacks(mgr, xpresource.ManagedKind(v1alpha1.Script_GroupVersionKind), tjcontroller.WithEventHandler(eventHandler))
 	opts := []managed.ReconcilerOption{
