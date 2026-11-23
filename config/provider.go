@@ -21,6 +21,7 @@ import (
 	secretsstoreNamespaced "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/secretsstore"
 	streamNamespaced "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/stream"
 	workerAccessNamespaced "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/workeraccess"
+	"github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/workerconnectivity"
 	zeroNamespaced "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/zero"
 	zoneNamespaced "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/zone"
 )
@@ -87,6 +88,7 @@ func GetProviderNamespaced() *ujconfig.Provider {
 		secretsstoreNamespaced.Configure,
 		streamNamespaced.Configure,
 		workerAccessNamespaced.Configure,
+		workerconnectivity.Configure,
 	} {
 		configure(pc)
 	}
