@@ -30,4 +30,12 @@ func Configure(p *ujconfig.Provider) {
 			IgnoredFields: []string{"scim_config"},
 		}
 	})
+
+	// settings.regions (Terraform provider 5.30.0) is a map of objects, which
+	// Upjet's generic late initializer rejects ("map items of kind struct").
+	// The generated LateInitialize copies it instead (see
+	// internal/workerartifactgen), so the live regions are kept.
+	p.AddResourceConfigurator("cloudflare_zero_trust_gateway_settings", func(r *ujconfig.Resource) {
+		r.LateInitializer.IgnoredFields = append(r.LateInitializer.IgnoredFields, "settings.regions")
+	})
 }

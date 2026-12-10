@@ -14,6 +14,7 @@ import (
 	"github.com/crossplane/upjet/v2/pkg/resource/json"
 
 	workerartifact "github.com/wildbitca/provider-upjet-cloudflare/apis/workerartifact"
+	workerplacement "github.com/wildbitca/provider-upjet-cloudflare/apis/workerplacement"
 )
 
 // GetTerraformResourceType returns Terraform resource type for this Script
@@ -68,6 +69,13 @@ func (tr *Script) GetParameters() (map[string]any, error) {
 		if err := tr.ValidateWorkerArtifactInputs(); err != nil {
 			return nil, err
 		}
+	}
+	if tr.GetDeletionTimestamp() == nil {
+		var observedMode *string
+		if tr.Status.AtProvider.Placement != nil {
+			observedMode = tr.Status.AtProvider.Placement.Mode
+		}
+		workerplacement.ClearRemoved(base, observedMode)
 	}
 	return workerartifact.Parameters(tr.Spec.Artifact, tr.Spec.ArtifactFiles, tr.GetDeletionTimestamp() != nil, "cloudflare_workers_script", base)
 }
@@ -130,6 +138,8 @@ func (tr *Script) LateInitialize(attrs []byte) (bool, error) {
 	}
 	opts := []resource.GenericLateInitializerOption{resource.WithZeroValueJSONOmitEmptyFilter(resource.CNameWildcard)}
 
+	// Placement is never copied back: removing it from the spec turns it off.
+	opts = append(opts, resource.WithNameFilter("Placement"))
 	if tr.Spec.Artifact != nil {
 		for _, name := range []string{"Content", "ContentFile", "ContentSha256", "ContentType", "MainModule", "Modules", "Files", "BodyPart", "Assets", "KeepAssets"} {
 			opts = append(opts, resource.WithNameFilter(name))
@@ -141,7 +151,7 @@ func (tr *Script) LateInitialize(attrs []byte) (bool, error) {
 
 // GetTerraformSchemaVersion returns the associated Terraform schema version
 func (tr *Script) GetTerraformSchemaVersion() int {
-	return 500
+	return 501
 }
 
 // GetWorkerArtifact returns the optional immutable bundle selection.
