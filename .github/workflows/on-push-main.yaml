@@ -1,0 +1,44 @@
+name: Verify and tag Cloudflare provider
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: cloudflare-main-release
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: github.repository == 'hops-ops/provider-upjet-cloudflare' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    uses: ./.github/workflows/ci.yml
+
+  live:
+    if: github.repository == 'hops-ops/provider-upjet-cloudflare' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/provider-e2e.yaml
+    secrets: inherit
+    with:
+      run-worker-lifecycle: true
+
+  version-and-tag:
+    needs: [checks, live]
+    permissions:
+      contents: write
+      packages: write
+    uses: unbounded-tech/workflow-vnext-tag/.github/workflows/workflow.yaml@v1.21.3
+    secrets:
+      DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+    with:
+      useDeployKey: true
+      # Keep the release tag on the exact commit that passed live tests.
+      changelog: false
