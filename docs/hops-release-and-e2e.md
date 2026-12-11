@@ -2,7 +2,7 @@
 
 ## Package releases
 
-After unit checks and the live Worker suite pass on `main`, the shared vnext workflow pushes a version tag with the repository's write-enabled `DEPLOY_KEY`. The tag workflow publishes these Crossplane xpkgs for Linux amd64 and arm64 and creates the GitHub release.
+After unit checks and the live Worker suite pass on `main`, the shared vnext workflow pushes a version tag with the repository's write-enabled `DEPLOY_KEY`. The tag workflow publishes these Crossplane xpkgs for Linux amd64 and arm64 and creates the GitHub release with generated notes. The tag points to the tested commit on `main`.
 
 | OCI repository | Content |
 | --- | --- |
@@ -27,7 +27,7 @@ The test creates a target Worker and a caller that resolves it through a same-na
 
 ### Configure the live test
 
-Use the same dedicated Cloudflare account as the [CloudflareWorker configuration](https://github.com/hops-ops/cloudflare-worker#testing). The provider fork's `cloudflare-e2e` GitHub environment uses the same settings.
+Use the same dedicated Cloudflare account as the [CloudflareWorker configuration](https://github.com/hops-ops/cloudflare-worker#release-and-live-ci). The provider fork's `cloudflare-e2e` GitHub environment uses the same settings.
 
 | Name | Type | Value |
 | --- | --- | --- |
