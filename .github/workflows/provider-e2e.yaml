@@ -1,0 +1,78 @@
+name: Cloudflare provider e2e
+
+on:
+  workflow_call:
+
+permissions: {}
+
+env:
+  AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID || '034489662075' }}
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-2' }}
+  VERSION: v2.999.0
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    environment: cloudflare-e2e
+    permissions:
+      id-token: write
+    outputs:
+      registry: ${{ steps.settings.outputs.registry }}
+      version: ${{ env.VERSION }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # v6.0.0
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/hops-github-actions
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Select the AWS test registry
+        id: settings
+        run: |
+          echo "registry=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/hops-e2e/provider-upjet-cloudflare/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-provider-packages.yaml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      registry: ${{ needs.prepare.outputs.registry }}
+      groups: '["config","workers"]'
+      platforms: '["amd64"]'
+
+  workers:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    environment: cloudflare-e2e
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: xpkg-*
+          path: packages
+      - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1.2.4
+        with:
+          version: 1.3.0
+      - name: Install Crossplane and kind
+        run: |
+          curl -fsSL --retry 3 https://releases.crossplane.io/stable/v2.1.3/bin/linux_amd64/crank -o "$RUNNER_TEMP/crossplane"
+          curl -fsSL --retry 3 https://kind.sigs.k8s.io/dl/v0.31.0/kind-linux-amd64 -o "$RUNNER_TEMP/kind"
+          chmod +x "$RUNNER_TEMP/crossplane" "$RUNNER_TEMP/kind"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # v6.0.0
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/hops-github-actions
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Deploy and exercise Workers
+        env:
+          PACKAGE_REGISTRY: ${{ needs.prepare.outputs.registry }}
+          CLOUDFLARE_TEST_ACCOUNT_ID: ${{ vars.CLOUDFLARE_TEST_ACCOUNT_ID }}
+          CLOUDFLARE_TEST_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_TEST_WORKERS_SUBDOMAIN }}
+          CLOUDFLARE_TEST_API_TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+        run: ./cluster/test/workers-e2e.sh

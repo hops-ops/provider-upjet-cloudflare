@@ -1,0 +1,15 @@
+name: Cloudflare provider PR
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  live:
+    if: github.repository == 'hops-ops/provider-upjet-cloudflare' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/provider-e2e.yaml
