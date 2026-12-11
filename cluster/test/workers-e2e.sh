@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Run only with a dedicated Cloudflare test account and disposable kind cluster.
+# Use a disposable kind cluster and a dedicated Cloudflare account for live tests.
 set -euo pipefail
 
 : "${AWS_ACCOUNT_ID:?}" "${AWS_REGION:?}" "${PACKAGE_REGISTRY:?}" "${VERSION:?}"
-: "${CLOUDFLARE_TEST_ACCOUNT_ID:?}" "${CLOUDFLARE_TEST_WORKERS_SUBDOMAIN:?}" "${GITHUB_RUN_ID:?}"
+: "${GITHUB_RUN_ID:?}"
+run_worker_lifecycle=${RUN_WORKER_LIFECYCLE:-true}
+[[ "$run_worker_lifecycle" == true || "$run_worker_lifecycle" == false ]]
 
 host="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 prefix="${PACKAGE_REGISTRY#"$host/"}"
@@ -173,6 +175,13 @@ YAML
 create_registry_secret crossplane-system
 install_provider provider-family-cloudflare
 install_provider provider-cloudflare-workers
+
+if [[ "$run_worker_lifecycle" == false ]]; then
+    echo 'Verified both provider packages installed from private ECR and the test bundles resolved by digest.'
+    exit 0
+fi
+
+: "${CLOUDFLARE_TEST_ACCOUNT_ID:?}" "${CLOUDFLARE_TEST_WORKERS_SUBDOMAIN:?}"
 # Keep credentials on disk with restrictive permissions and out of command
 # arguments, environment exports, and diagnostic output.
 umask 077

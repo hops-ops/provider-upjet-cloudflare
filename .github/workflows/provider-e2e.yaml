@@ -2,6 +2,11 @@ name: Cloudflare provider e2e
 
 on:
   workflow_call:
+    inputs:
+      run-worker-lifecycle:
+        description: Exercise the deployed provider against the Cloudflare test account
+        required: true
+        type: boolean
 
 permissions: {}
 
@@ -41,6 +46,7 @@ jobs:
       platforms: '["amd64"]'
 
   workers:
+    name: ${{ inputs.run-worker-lifecycle && 'Live Worker lifecycle' || 'AWS package install' }}
     needs: [prepare, build]
     runs-on: ubuntu-24.04
     environment: cloudflare-e2e
@@ -69,10 +75,11 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/hops-github-actions
           aws-region: ${{ env.AWS_REGION }}
-      - name: Deploy and exercise Workers
+      - name: ${{ inputs.run-worker-lifecycle && 'Install packages and exercise Workers' || 'Install packages from ECR' }}
         env:
           PACKAGE_REGISTRY: ${{ needs.prepare.outputs.registry }}
+          RUN_WORKER_LIFECYCLE: ${{ inputs.run-worker-lifecycle }}
           CLOUDFLARE_TEST_ACCOUNT_ID: ${{ vars.CLOUDFLARE_TEST_ACCOUNT_ID }}
           CLOUDFLARE_TEST_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_TEST_WORKERS_SUBDOMAIN }}
-          CLOUDFLARE_TEST_API_TOKEN: ${{ secrets.CLOUDFLARE_TEST_API_TOKEN }}
+          CLOUDFLARE_TEST_API_TOKEN: ${{ inputs.run-worker-lifecycle && secrets.CLOUDFLARE_TEST_API_TOKEN || '' }}
         run: ./cluster/test/workers-e2e.sh

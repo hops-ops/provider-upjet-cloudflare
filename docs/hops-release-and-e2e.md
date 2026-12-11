@@ -21,7 +21,9 @@ Use the same tag for all four packages. Each sub-provider declares a dependency 
 
 ## Live Worker suite on Hops
 
-The suite runs for same-repository PRs and after pushes to `main`. It uses the Hops AWS test account through the same GitHub OIDC role as the EKS configuration tests. The GitHub-hosted runner creates an ephemeral kind control plane. It pushes the branch's family and Workers xpkgs to private AWS ECR, installs those packages, and publishes three test bundles as OCI artifacts. The provider pulls the bundles with a namespace-scoped registry Secret.
+On same-repository PRs, the AWS check pushes the branch's family and Workers xpkgs to private ECR, installs both into an ephemeral kind cluster, and publishes and resolves three test bundles by digest. It uses the Hops AWS test account through the same GitHub OIDC role as the EKS configuration tests.
+
+Apply the `cloudflare-e2e` label to a same-repository PR to run the live Worker lifecycle. The live test is required on `main` before vnext tags a release. The provider pulls the test bundles with a namespace-scoped registry Secret.
 
 The test creates a target Worker and a caller that resolves it through a same-namespace Script service reference. It verifies the target's static file and the module response through the caller, changes the target digest and checks both responses, then rolls back and checks them again. Finally, it removes the registry Secret, deletes the endpoints and Scripts, and verifies that the Workers are gone from Cloudflare. The suite cleans up the kind cluster and deletes its run-specific ECR repositories. Access policies and tunnel traffic have separate setup requirements and remain covered by focused tests and the manual staging evidence.
 
