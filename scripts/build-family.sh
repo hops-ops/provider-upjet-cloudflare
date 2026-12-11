@@ -24,6 +24,8 @@ CROSSPLANE_CLI="${4:?}"
 BUILD_REGISTRY="${5:?}"
 ARCH="${6:?}"
 PLATFORM="${7:?}"
+PACKAGE_REGISTRY="${PACKAGE_REGISTRY:-xpkg.upbound.io/wildbitca}"
+PACKAGE_SOURCE="${PACKAGE_SOURCE:-https://github.com/wildbitca/provider-upjet-cloudflare}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -82,7 +84,7 @@ metadata:
   name: ${REPO_NAME}
   annotations:
     meta.crossplane.io/maintainer: "Wildbit"
-    meta.crossplane.io/source: "https://github.com/wildbitca/provider-upjet-cloudflare"
+    meta.crossplane.io/source: "${PACKAGE_SOURCE}"
     meta.crossplane.io/license: "Apache-2.0"
 YAML
 
@@ -101,7 +103,7 @@ if [ "${SUBPACKAGE}" != "config" ] && [ "${SUBPACKAGE}" != "monolith" ]; then
     cat >>"${WORK_DIR}/crossplane.yaml" <<YAML
 spec:
   dependsOn:
-    - provider: xpkg.upbound.io/wildbitca/provider-family-cloudflare
+    - provider: ${PACKAGE_REGISTRY}/provider-family-cloudflare
       version: ">= ${VERSION}"
   capabilities:
     - SafeStart
