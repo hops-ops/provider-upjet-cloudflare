@@ -62,4 +62,5 @@ jobs:
           path: _output/xpkg/linux_${{ matrix.arch }}/*.xpkg
           if-no-files-found: error
           retention-days: 2
+          overwrite: true
           compression-level: 0

@@ -3,14 +3,14 @@
 set -euo pipefail
 
 : "${AWS_ACCOUNT_ID:?}" "${AWS_REGION:?}" "${PACKAGE_REGISTRY:?}" "${VERSION:?}"
-: "${CLOUDFLARE_TEST_ACCOUNT_ID:?}" "${CLOUDFLARE_TEST_WORKERS_SUBDOMAIN:?}" "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}"
+: "${CLOUDFLARE_TEST_ACCOUNT_ID:?}" "${CLOUDFLARE_TEST_WORKERS_SUBDOMAIN:?}" "${GITHUB_RUN_ID:?}"
 
-run="hops-cf-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+host="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+prefix="${PACKAGE_REGISTRY#"$host/"}"
+[[ "$prefix" =~ ^hops-e2e/provider-upjet-cloudflare/$GITHUB_RUN_ID-[1-9][0-9]*$ ]]
+run="hops-cf-${prefix##*/}"
 target="$run-target"
 caller="$run-caller"
-host="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
-prefix="hops-e2e/provider-upjet-cloudflare/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-[[ "$PACKAGE_REGISTRY" == "$host/$prefix" ]]
 
 work=$(mktemp -d)
 chmod 700 "$work"
@@ -88,28 +88,6 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-
-# Keep credentials on disk with restrictive permissions and out of command
-# arguments, environment exports, and diagnostic output.
-umask 077
-account="$CLOUDFLARE_TEST_ACCOUNT_ID"
-subdomain="$CLOUDFLARE_TEST_WORKERS_SUBDOMAIN"
-[[ "$account" =~ ^[a-f0-9]{32}$ ]]
-[[ "$subdomain" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
-if [[ ! "${CLOUDFLARE_TEST_API_TOKEN:-}" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-    echo 'Configure CLOUDFLARE_TEST_API_TOKEN in the cloudflare-e2e environment' >&2
-    exit 1
-fi
-cloudflare_api="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts"
-jq -nc '{api_token: env.CLOUDFLARE_TEST_API_TOKEN}' > "$work/credentials.json"
-printf 'header = "Authorization: Bearer %s"\n' "$CLOUDFLARE_TEST_API_TOKEN" > "$work/cloudflare-curl"
-unset CLOUDFLARE_TEST_API_TOKEN
-[[ "$(cloudflare_request GET '')" == 200 ]]
-jq -e '.success == true' "$work/cloudflare-response" >/dev/null
-if ! remote_absent "$target" || ! remote_absent "$caller"; then
-    echo "Could not confirm both test Worker names are unused" >&2
-    exit 1
-fi
 
 for package in provider-family-cloudflare provider-cloudflare-workers bundles; do
     repo="$prefix/$package"
@@ -195,6 +173,28 @@ YAML
 create_registry_secret crossplane-system
 install_provider provider-family-cloudflare
 install_provider provider-cloudflare-workers
+# Keep credentials on disk with restrictive permissions and out of command
+# arguments, environment exports, and diagnostic output.
+umask 077
+account="$CLOUDFLARE_TEST_ACCOUNT_ID"
+subdomain="$CLOUDFLARE_TEST_WORKERS_SUBDOMAIN"
+[[ "$account" =~ ^[a-f0-9]{32}$ ]]
+[[ "$subdomain" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
+if [[ ! "${CLOUDFLARE_TEST_API_TOKEN:-}" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+    echo 'Configure CLOUDFLARE_TEST_API_TOKEN in the cloudflare-e2e environment' >&2
+    exit 1
+fi
+cloudflare_api="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts"
+jq -nc '{api_token: env.CLOUDFLARE_TEST_API_TOKEN}' > "$work/credentials.json"
+printf 'header = "Authorization: Bearer %s"\n' "$CLOUDFLARE_TEST_API_TOKEN" > "$work/cloudflare-curl"
+unset CLOUDFLARE_TEST_API_TOKEN
+[[ "$(cloudflare_request GET '')" == 200 ]]
+jq -e '.success == true' "$work/cloudflare-response" >/dev/null
+if ! remote_absent "$target" || ! remote_absent "$caller"; then
+    echo "Could not confirm both test Worker names are unused" >&2
+    exit 1
+fi
+
 kubectl create namespace "$run"
 create_registry_secret "$run"
 kubectl -n "$run" create secret generic cloudflare --from-file=credentials="$work/credentials.json"
