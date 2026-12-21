@@ -45,6 +45,19 @@ Path(os.environ["METADATA_FILE"]).write_text((root / "crossplane.yaml").read_tex
             )
             return metadata.read_text()
 
+    def test_release_inventory_matches_all_crd_groups(self):
+        groups = subprocess.check_output(
+            ["make", "-s", "--no-print-directory", "print.family.groups"],
+            cwd=ROOT, text=True,
+        ).splitlines()
+        crd_groups = {
+            crd.name.partition("upjet-cloudflare.")[0].rstrip(".") or "config"
+            for crd in (ROOT / "package" / "crds").glob("*.yaml")
+        }
+        self.assertEqual(len(groups), len(set(groups)))
+        self.assertIn("config", groups)
+        self.assertEqual(set(groups), crd_groups)
+
     def test_subproviders_depend_on_family_from_same_registry(self):
         for registry in ("ghcr.io/hops-ops", "ecr.example/hops-e2e/123"):
             with self.subTest(registry=registry):

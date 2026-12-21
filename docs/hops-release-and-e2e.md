@@ -2,7 +2,7 @@
 
 ## Package releases
 
-After unit checks and the live Worker suite pass on `main`, the shared vnext workflow pushes a version tag with the repository's write-enabled `DEPLOY_KEY`. The tag workflow publishes these Crossplane xpkgs for Linux amd64 and arm64 and creates the GitHub release with generated notes. The tag points to the tested commit on `main`.
+After unit checks and the live Worker suite pass on `main`, the shared vnext workflow pushes a version tag with the repository's write-enabled `DEPLOY_KEY`. The tag workflow publishes the complete provider family for Linux amd64 and arm64 and creates the GitHub release with generated notes. The tag points to the tested commit on `main`.
 
 | OCI repository | Content |
 | --- | --- |
@@ -10,8 +10,11 @@ After unit checks and the live Worker suite pass on `main`, the shared vnext wor
 | `ghcr.io/hops-ops/provider-cloudflare-workers` | Worker Scripts, routes, and endpoints |
 | `ghcr.io/hops-ops/provider-cloudflare-zero` | Cloudflare Zero Trust |
 | `ghcr.io/hops-ops/provider-cloudflare-connectivity` | Private origin connectivity |
+| `ghcr.io/hops-ops/provider-cloudflare-dns` | DNS |
+| `ghcr.io/hops-ops/provider-cloudflare-r2` | R2 buckets |
+| `ghcr.io/hops-ops/provider-cloudflare-<group>` | All other generated provider groups |
 
-Use the same tag for all four packages. Each sub-provider declares a dependency on the Hops family package. When moving from another Cloudflare provider registry, switch the family and sub-provider references together because the APIs and CRD ownership are shared. The workflow summary lists digest-pinned refs for GitOps. Set each first-time GHCR package's visibility to public in its GitHub package settings to allow anonymous Crossplane pulls.
+Use the same tag for the family and each sub-provider. Run `make print.family.groups` for the complete release inventory. Each sub-provider declares a dependency on the Hops family package. When moving from another Cloudflare provider registry, switch the family and sub-provider references together because the APIs and CRD ownership are shared. The workflow summary lists digest-pinned refs for GitOps. Set each first-time GHCR package's visibility to public in its GitHub package settings to allow anonymous Crossplane pulls.
 
 ## Existing test coverage
 

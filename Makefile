@@ -113,6 +113,11 @@ FAMILY_ALL_GROUPS := $(filter-out monolith,$(shell find cmd/provider -type d -ma
 # Override with specific groups to build a subset: make build.family FAMILY_SUBPACKAGES="config dns zone"
 FAMILY_SUBPACKAGES ?= $(FAMILY_ALL_GROUPS)
 
+# List the complete family for release matrix generation.
+.PHONY: print.family.groups
+print.family.groups:
+	@printf '%s\n' $(sort $(FAMILY_ALL_GROUPS))
+
 # Map subpackage name to xpkg repository name
 define map_repo_name
 $(if $(filter config,$(1)),provider-family-cloudflare,$(if $(filter monolith,$(1)),provider-upjet-cloudflare,provider-cloudflare-$(1)))
