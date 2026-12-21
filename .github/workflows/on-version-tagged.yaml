@@ -14,6 +14,8 @@ jobs:
   verify:
     if: github.repository == 'hops-ops/provider-upjet-cloudflare' && github.event.deleted == false
     runs-on: ubuntu-24.04
+    outputs:
+      groups: ${{ steps.groups.outputs.groups }}
     permissions:
       contents: read
     steps:
@@ -25,6 +27,14 @@ jobs:
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+      - name: Check family package metadata
+        run: python3 scripts/test-family-metadata.py
+      - name: Resolve all family groups
+        id: groups
+        run: |
+          set -euo pipefail
+          groups=$(make -s --no-print-directory print.family.groups | jq -R . | jq -sc .)
+          printf 'groups=%s\n' "$groups" >> "$GITHUB_OUTPUT"
 
   build:
     needs: verify
@@ -34,18 +44,22 @@ jobs:
     with:
       version: ${{ github.ref_name }}
       registry: ghcr.io/hops-ops
-      groups: '["config","workers","zero","connectivity"]'
+      groups: ${{ needs.verify.outputs.groups }}
       platforms: '["amd64","arm64"]'
 
   publish:
-    needs: build
+    needs: [verify, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.verify.outputs.groups) }}
     runs-on: ubuntu-24.04
     permissions:
       packages: write
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: xpkg-*
+          pattern: xpkg-${{ matrix.group }}-*
           path: packages
       - name: Install Crossplane CLI
         run: |
@@ -56,31 +70,30 @@ jobs:
         env:
           GHCR_TOKEN: ${{ github.token }}
           VERSION: ${{ github.ref_name }}
+          GROUP: ${{ matrix.group }}
         run: |
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          for group in config workers zero connectivity; do
-            if [[ "$group" == config ]]; then
-              package=provider-family-cloudflare
-            else
-              package=provider-cloudflare-"$group"
-            fi
-            ref="ghcr.io/hops-ops/$package:$VERSION"
-            if result=$(docker buildx imagetools inspect "$ref" 2>&1); then
-              echo "Using existing tag $ref"
-            elif [[ "$result" == *": not found"* || "$result" == *"manifest unknown"* ]]; then
-              crossplane xpkg push \
-                --package-files \
-                "packages/xpkg-$group-amd64/$package-$VERSION.xpkg,packages/xpkg-$group-arm64/$package-$VERSION.xpkg" \
-                "$ref"
-            else
-              printf '%s\n' "$result" >&2
-              exit 1
-            fi
-            digest=$(docker buildx imagetools inspect "$ref" --format '{{ .Manifest.Digest }}')
-            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-            printf '%s@%s\n' "$ref" "$digest" >> "$GITHUB_STEP_SUMMARY"
-          done
+          if [[ "$GROUP" == config ]]; then
+            package=provider-family-cloudflare
+          else
+            package=provider-cloudflare-"$GROUP"
+          fi
+          ref="ghcr.io/hops-ops/$package:$VERSION"
+          if result=$(docker buildx imagetools inspect "$ref" 2>&1); then
+            echo "Using existing tag $ref"
+          elif [[ "$result" == *": not found"* || "$result" == *"manifest unknown"* ]]; then
+            crossplane xpkg push \
+              --package-files \
+              "packages/xpkg-$GROUP-amd64/$package-$VERSION.xpkg,packages/xpkg-$GROUP-arm64/$package-$VERSION.xpkg" \
+              "$ref"
+          else
+            printf '%s\n' "$result" >&2
+            exit 1
+          fi
+          digest=$(docker buildx imagetools inspect "$ref" --format '{{ .Manifest.Digest }}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf '%s@%s\n' "$ref" "$digest" >> "$GITHUB_STEP_SUMMARY"
 
   release:
     needs: publish
