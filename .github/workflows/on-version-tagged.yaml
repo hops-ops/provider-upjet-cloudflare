@@ -70,7 +70,6 @@ jobs:
               echo "Using existing tag $ref"
             elif [[ "$result" == *": not found"* || "$result" == *"manifest unknown"* ]]; then
               crossplane xpkg push \
-                --oci-annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
                 --package-files \
                 "packages/xpkg-$group-amd64/$package-$VERSION.xpkg,packages/xpkg-$group-arm64/$package-$VERSION.xpkg" \
                 "$ref"
