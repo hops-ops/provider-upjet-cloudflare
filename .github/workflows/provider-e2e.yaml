@@ -72,6 +72,10 @@ jobs:
       - uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1.2.4
         with:
           version: 1.3.0
+      - name: Install YAML fixture parser
+        run: |
+          python3 -m pip install --target "$RUNNER_TEMP/fixtures" PyYAML==6.0.3
+          echo "PYTHONPATH=$RUNNER_TEMP/fixtures" >> "$GITHUB_ENV"
       - name: Install Crossplane and kind
         run: |
           curl -fsSL --retry 3 https://releases.crossplane.io/stable/v2.1.3/bin/linux_amd64/crank -o "$RUNNER_TEMP/crossplane"

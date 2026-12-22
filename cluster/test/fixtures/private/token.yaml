@@ -1,0 +1,15 @@
+apiVersion: zero.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: TrustAccessServiceToken
+metadata:
+  name: ${namespace}-private
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    accountId: ${account}
+    name: ${namespace}-private
+    duration: 1h
+  writeConnectionSecretToRef:
+    name: access-credentials

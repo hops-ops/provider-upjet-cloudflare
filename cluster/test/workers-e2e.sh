@@ -177,18 +177,13 @@ create_registry_secret() {
         --from-file=.dockerconfigjson="$DOCKER_CONFIG/config.json"
 }
 
+render() {
+    python3 "$(dirname "$0")/render.py" "$@"
+}
+
 install_provider() {
     local package=$1
-    kubectl apply -f - <<YAML
-apiVersion: pkg.crossplane.io/v1
-kind: Provider
-metadata:
-  name: hops-ops-$package
-spec:
-  package: $PACKAGE_REGISTRY/$package:$VERSION
-  packagePullSecrets:
-    - name: ecr-pull
-YAML
+    render provider "package=$package" "image=$PACKAGE_REGISTRY/$package:$VERSION" | kubectl apply -f -
     kubectl wait "provider.pkg/hops-ops-$package" --for=condition=Healthy --timeout=5m
 }
 
@@ -228,20 +223,7 @@ fi
 kubectl create namespace "$run"
 create_registry_secret "$run"
 kubectl -n "$run" create secret generic cloudflare --from-file=credentials="$work/credentials.json"
-kubectl apply -f - <<YAML
-apiVersion: upjet-cloudflare.m.upbound.io/v1beta1
-kind: ProviderConfig
-metadata:
-  name: e2e
-  namespace: $run
-spec:
-  credentials:
-    source: Secret
-    secretRef:
-      name: cloudflare
-      namespace: $run
-      key: credentials
-YAML
+render provider-config "namespace=$run" | kubectl apply -f -
 
 scripts=scripts.workers.upjet-cloudflare.m.upbound.io
 endpoints=scriptsubdomains.workers.upjet-cloudflare.m.upbound.io
@@ -282,36 +264,18 @@ apply_script() {
         source=$(printf 'export default { fetch() { return new Response("module-%s", { headers: { "Cache-Control": "no-store" } }) } }' "$release")
     fi
 
-    jq -n --arg ns "$run" --arg name "$name" --arg account "$account" --arg ref "$ref" \
-        --arg source "$source" --arg target "$target" --arg caller "$caller" \
-        --argjson serviceRef "$service_ref_enabled" '
-        {
-          apiVersion: "workers.upjet-cloudflare.m.upbound.io/v1alpha1",
-          kind: "Script",
-          metadata: {name: $name, namespace: $ns},
-          spec: {
-            providerConfigRef: {kind: "ProviderConfig", name: "e2e"},
-            forProvider: {
-              accountId: $account,
-              scriptName: $name,
-              compatibilityDate: "2025-02-14"
-            }
-          }
-        } |
-        if $ref != "" then
-            .spec.artifact = {ref: $ref, pullSecretRef: {name: "ecr-pull"}}
-        else
-            .spec.forProvider += {
-              content: $source, mainModule: "worker.js", contentType: "application/javascript+module"
-            }
-        end |
-        if $name == $caller then
-            .spec.forProvider.bindings = [
-              {name: "CALLBACK", type: "service"} +
-              (if $serviceRef then {serviceRef: {name: $target, policy: {resolve: "Always"}}}
-               else {service: $target} end)
-            ]
-        else . end
+    # Older provider versions use inline source or a literal service name.
+    render "workers/${name#"$run-"}" "namespace=$run" "account=$account" "ref=$ref" |
+        jq --arg source "$source" --argjson serviceRef "$service_ref_enabled" '
+            if .spec.artifact.ref == "" then
+                del(.spec.artifact) |
+                .spec.forProvider += {
+                    content: $source, mainModule: "worker.js", contentType: "application/javascript+module"
+                }
+            else . end |
+            if ($serviceRef | not) and .spec.forProvider.bindings then
+                .spec.forProvider.bindings[0] |= (.service = .serviceRef.name | del(.serviceRef))
+            else . end
         ' | kubectl apply -f -
     if $artifact_enabled; then
         kubectl -n "$run" wait "$scripts/$name" \
@@ -323,22 +287,7 @@ apply_script() {
 
 enable_endpoint() {
     local name=$1
-    kubectl apply -f - <<YAML
-apiVersion: workers.upjet-cloudflare.m.upbound.io/v1alpha1
-kind: ScriptSubdomain
-metadata:
-  name: $name
-  namespace: $run
-spec:
-  providerConfigRef:
-    kind: ProviderConfig
-    name: e2e
-  forProvider:
-    accountId: "$account"
-    scriptName: $name
-    enabled: true
-    previewsEnabled: false
-YAML
+    render workers/subdomain "namespace=$run" "account=$account" "name=$name" | kubectl apply -f -
     kubectl -n "$run" wait "$endpoints/$name" --for=condition=Ready --timeout=4m
     kubectl -n "$run" wait "$endpoints/$name" --for=condition=Synced --timeout=4m
 }

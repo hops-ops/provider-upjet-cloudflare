@@ -1,0 +1,21 @@
+apiVersion: connectivity.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: DirectoryService
+metadata:
+  name: ${namespace}-private
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    accountId: ${account}
+    name: ${namespace}-private
+    type: http
+    httpPort: 8080
+    host:
+      hostname: origin.${namespace}.svc.cluster.local
+      resolverNetwork:
+        tunnelIdRef:
+          name: ${namespace}-private
+          policy:
+            resolve: Always

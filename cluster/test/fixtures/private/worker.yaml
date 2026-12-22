@@ -1,0 +1,27 @@
+apiVersion: workers.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: Script
+metadata:
+  name: ${namespace}-private
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    accountId: ${account}
+    compatibilityDate: '2025-02-14'
+    mainModule: worker.js
+    content: |-
+      export default { fetch(request, env) { if (new URL(request.url).pathname === "/access") return new Response("access-probe"); return env.ORIGIN.fetch("http://origin.${namespace}.svc.cluster.local:8080/"); } };
+    contentType: application/javascript+module
+    bindings:
+    - name: ORIGIN
+      type: vpc_service
+      serviceIdRef:
+        name: ${namespace}-private
+        policy:
+          resolve: Always
+    accessApplicationRef:
+      name: ${namespace}-private-access
+      policy:
+        resolve: Always

@@ -17,6 +17,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from render import render
+
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -195,34 +197,15 @@ class Suite:
         require(identifier, f"{resource} has no Cloudflare ID")
         return identifier
 
-    def managed(
-        self,
-        group,
-        kind,
-        plural,
-        name,
-        params,
-        *,
-        policies=None,
-        external=None,
-        secret=None,
-        ready=True,
-        remote=None,
-        before_delete=None,
-    ):
-        api_group = f"{group}.upjet-cloudflare.m.upbound.io"
-        resource = f"{plural}.{api_group}/{name}"
-        spec = {
-            "providerConfigRef": {"kind": "ProviderConfig", "name": "e2e"},
-            "forProvider": params,
-        }
-        if policies is not None:
-            spec["managementPolicies"] = policies
-        if secret is not None:
-            spec["writeConnectionSecretToRef"] = {"name": secret}
-        metadata = {"name": name, "namespace": self.namespace}
+    def manifest(self, fixture, **values):
+        return render(fixture, namespace=self.namespace, account=self.account, subdomain=self.subdomain, **values)
+
+    def managed(self, obj, *, external=None, ready=True, remote=None, before_delete=None):
+        group = obj["apiVersion"].split("/")[0]
+        metadata = obj["metadata"]
+        resource = f"{obj['kind'].lower()}.{group}/{metadata['name']}"
         if external is not None:
-            metadata["annotations"] = {"crossplane.io/external-name": external}
+            metadata.setdefault("annotations", {})["crossplane.io/external-name"] = external
 
         def cleanup():
             if before_delete:
@@ -233,14 +216,7 @@ class Suite:
                 self.delete(resource)
 
         self.cleanups.append((resource, cleanup))
-        self.apply(
-            {
-                "apiVersion": f"{api_group}/v1alpha1",
-                "kind": kind,
-                "metadata": metadata,
-                "spec": spec,
-            }
-        )
+        self.apply(obj)
         if ready:
             self.ready(resource)
         if callable(remote):
@@ -269,58 +245,19 @@ class Suite:
                 )
             raise
 
-    def secret(self, name, values):
-        self.apply(
-            {
-                "apiVersion": "v1",
-                "kind": "Secret",
-                "metadata": {"name": name, "namespace": self.namespace},
-                "stringData": values,
-            }
-        )
-        self.cleanups.append((name, lambda: self.delete(f"secret/{name}")))
-
-    def deployment(self, name, container, volumes=None):
-        labels = {"app": name}
-        pod = {"containers": [container], "automountServiceAccountToken": False}
-        if volumes:
-            pod["volumes"] = volumes
+    def deployment(self, obj):
+        name = obj["metadata"]["name"]
         self.cleanups.append((name, lambda: self.delete(f"deployment/{name}")))
-        self.apply(
-            {
-                "apiVersion": "apps/v1",
-                "kind": "Deployment",
-                "metadata": {"name": name},
-                "spec": {
-                    "replicas": 1,
-                    "selector": {"matchLabels": labels},
-                    "template": {"metadata": {"labels": labels}, "spec": pod},
-                },
-            }
-        )
+        self.apply(obj)
         self.kubectl("rollout", "status", f"deployment/{name}", "--timeout=180s")
 
-    def worker(self, name, code, bindings=(), access=None, ready=True):
-        params = {
-            "accountId": self.account,
-            "compatibilityDate": "2025-02-14",
-            "mainModule": "worker.js",
-            "content": code,
-            "contentType": "application/javascript+module",
-            "bindings": list(bindings),
-        }
-        if access:
-            params["accessApplicationRef"] = {
-                "name": access,
-                "policy": {"resolve": "Always"},
-            }
-        else:
-            params["scriptName"] = name
+    def worker(self, obj, ready=True):
+        name = obj["metadata"]["name"]
         path = f"{self.account_path}/workers/scripts/{name}/settings"
         require(self.missing(path, worker=True), f"Worker {name} already exists")
-        resource = self.managed("workers", "Script", "scripts", name, params, ready=ready, remote=path)
+        resource = self.managed(obj, ready=ready, remote=path)
         if ready:
-            self.worker_source(name, code)
+            self.worker_source(name, obj["spec"]["forProvider"]["content"])
         return resource
 
     def worker_source(self, name, code):
@@ -329,17 +266,6 @@ class Suite:
         print(
             f"Worker source inspection: HTTP {status}, declared source present: {code.encode() in content}", flush=True
         )
-
-    def endpoint(self, name, access=None):
-        params = {"accountId": self.account, "enabled": True, "previewsEnabled": False}
-        if access:
-            params["accessApplicationRef"] = {
-                "name": access,
-                "policy": {"resolve": "Always"},
-            }
-        else:
-            params["scriptName"] = name
-        return self.managed("workers", "ScriptSubdomain", "scriptsubdomains", name, params)
 
     def worker_url(self, name):
         return f"https://{name}.{self.subdomain}.workers.dev"
@@ -367,15 +293,7 @@ class Suite:
 
     def observe_account(self):
         account = self.result(self.account_path)
-        resource = self.managed(
-            "account",
-            "Account",
-            "accounts",
-            self.namespace,
-            {},
-            policies=["Observe"],
-            external=self.account,
-        )
+        resource = self.managed(self.manifest("account"))
         require(
             self.get(resource)["status"]["atProvider"]["name"] == account["name"],
             "account observation differs from API",
@@ -388,27 +306,9 @@ class Suite:
             not any(item["title"] == name for item in self.result(base)),
             "test KV namespace already exists",
         )
-        namespace = self.managed(
-            "workers",
-            "KvNamespace",
-            "kvnamespaces",
-            name,
-            {"accountId": self.account, "title": name},
-            remote=lambda uid: f"{base}/{uid}",
-        )
+        namespace = self.managed(self.manifest("kv/namespace"), remote=lambda uid: f"{base}/{uid}")
         uid = self.remote_id(namespace)
-        key = self.managed(
-            "workers",
-            "Kv",
-            "kvs",
-            name,
-            {
-                "accountId": self.account,
-                "namespaceId": uid,
-                "keyName": "probe",
-                "value": "first",
-            },
-        )
+        key = self.managed(self.manifest("kv/key", namespace_id=uid))
         url = f"https://api.cloudflare.com/client/v4{base}/{uid}/values/probe"
         eventually(
             "KV creation and value",
@@ -423,13 +323,8 @@ class Suite:
         name = f"{self.namespace}-bucket"
         base = f"{self.account_path}/r2/buckets/{name}"
         require(self.missing(base), "test bucket already exists")
-        params = {
-            "accountId": self.account,
-            "name": name,
-            "storageClass": "Standard",
-            "forceDestroy": True,
-        }
-        bucket = self.managed("r2", "Bucket", "buckets", name, params, remote=base)
+
+        bucket = self.managed(self.manifest("r2/bucket"), remote=base)
         self.patch(
             bucket,
             {
@@ -447,7 +342,7 @@ class Suite:
         require(self.result(base)["name"] == name, "retained bucket disappeared")
         # The normal external name used by a retained bucket must be adoptable.
         self.cleanups.pop()
-        bucket = self.managed("r2", "Bucket", "buckets", name, params, external=name, remote=base)
+        bucket = self.managed(self.manifest("r2/bucket"), external=name, remote=base)
         require(self.result(base)["name"] == name, "adopted bucket differs")
         print("Verified retained R2 bucket adoption", flush=True)
         object_url = "https://api.cloudflare.com/client/v4" + base + "/objects/probe.txt"
@@ -459,13 +354,7 @@ class Suite:
             "R2 object read did not return uploaded content",
         )
         print("Verified R2 object write and read via API", flush=True)
-        managed = self.managed(
-            "r2",
-            "ManagedDomain",
-            "manageddomains",
-            name,
-            {"accountId": self.account, "bucketName": name, "enabled": True},
-        )
+        managed = self.managed(self.manifest("r2/managed-domain"))
         managed_path = base + "/domains/managed"
         managed_host = self.result(managed_path)["domain"]
         expect_public("R2 managed domain serves object", f"https://{managed_host}/probe.txt", body=b"r2-probe")
@@ -478,28 +367,11 @@ class Suite:
             zone_id, zone_name = zone
             host = f"e2e-{self.namespace.removeprefix('hops-cf-')}-r2.{zone_name}"
             path = base + "/domains/custom/" + host
-            self.managed(
-                "r2",
-                "CustomDomain",
-                "customdomains",
-                name,
-                {
-                    "accountId": self.account,
-                    "bucketName": name,
-                    "zoneId": zone_id,
-                    "domain": host,
-                    "enabled": True,
-                },
-                remote=path,
-            )
+            self.managed(self.manifest("r2/custom-domain", host=host, zone_id=zone_id), remote=path)
             expect_public("R2 custom domain serves object", f"https://{host}/probe.txt", body=b"r2-probe", timeout=360)
         worker = f"{self.namespace}-storage"
-        self.worker(
-            worker,
-            'export default { async fetch(request, env) { const obj = await env.BUCKET.get("probe.txt"); return new Response(await obj.text()); } };',
-            [{"name": "BUCKET", "type": "r2_bucket", "bucketName": name}],
-        )
-        self.endpoint(worker)
+        self.worker(self.manifest("r2/worker"))
+        self.managed(self.manifest("workers/subdomain", name=worker))
         expect_public("R2 Worker binding reads object", self.worker_url(worker), body=b"r2-probe")
 
     def delete_object(self, url):
@@ -522,27 +394,8 @@ class Suite:
             )
         hostname = f"origin.{self.namespace}.svc.cluster.local"
         # An in-cluster origin has no public endpoint and needs no external compute.
-        self.deployment(
-            "origin",
-            {
-                "name": "origin",
-                "image": "busybox:1.37.0",
-                "command": [
-                    "sh",
-                    "-c",
-                    "mkdir -p /www; printf private-origin > /www/index.html; exec httpd -f -p 8080 -h /www",
-                ],
-                "ports": [{"containerPort": 8080}],
-            },
-        )
-        self.apply(
-            {
-                "apiVersion": "v1",
-                "kind": "Service",
-                "metadata": {"name": "origin"},
-                "spec": {"selector": {"app": "origin"}, "ports": [{"port": 8080}]},
-            }
-        )
+        self.deployment(self.manifest("private/origin"))
+        self.apply(self.manifest("private/service"))
         self.cleanups.append(("origin service", lambda: self.delete("service/origin")))
 
         def origin_reachable():
@@ -555,20 +408,9 @@ class Suite:
                 return False
 
         eventually("private origin reachable inside kind", origin_reachable)
-        self.secret("tunnel-input", {"secret": base64.b64encode(os.urandom(32)).decode()})
-        tunnel = self.managed(
-            "zero",
-            "TrustTunnelCloudflared",
-            "trusttunnelcloudflareds",
-            name,
-            {
-                "accountId": self.account,
-                "name": name,
-                "configSrc": "local",
-                "tunnelSecretSecretRef": {"name": "tunnel-input", "key": "secret"},
-            },
-            secret="tunnel-credentials",
-        )
+        self.apply(self.manifest("private/tunnel-secret", tunnel_secret=base64.b64encode(os.urandom(32)).decode()))
+        self.cleanups.append(("tunnel-input", lambda: self.delete("secret/tunnel-input")))
+        tunnel = self.managed(self.manifest("private/tunnel"))
         tunnel_id = self.remote_id(tunnel)
         tunnel_path = f"{self.account_path}/cfd_tunnel/{tunnel_id}"
         self.cleanups[-1] = (
@@ -583,49 +425,9 @@ class Suite:
             creds.get("tunnel_id") == tunnel_id and json.loads(creds["credentials.json"])["TunnelID"] == tunnel_id,
             "tunnel connection details mismatch",
         )
-        self.deployment(
-            "cloudflared",
-            {
-                "name": "cloudflared",
-                "image": "cloudflare/cloudflared:2026.11.0@sha256:b94b96edf2c9c4360f8879c8580cfaa99077f19c849ec595ca2f711b27d4f344",
-                "args": [
-                    "tunnel",
-                    "--no-autoupdate",
-                    "--metrics",
-                    "0.0.0.0:2000",
-                    "--protocol",
-                    "auto",
-                    "--credentials-file",
-                    "/etc/cloudflared/credentials.json",
-                    "run",
-                    tunnel_id,
-                ],
-                "volumeMounts": [
-                    {
-                        "name": "credentials",
-                        "mountPath": "/etc/cloudflared",
-                        "readOnly": True,
-                    }
-                ],
-                "readinessProbe": {"httpGet": {"path": "/ready", "port": 2000}},
-            },
-            [{"name": "credentials", "secret": {"secretName": "tunnel-credentials"}}],
-        )
+        self.deployment(self.manifest("private/connector", tunnel_id=tunnel_id))
         directory = self.managed(
-            "connectivity",
-            "DirectoryService",
-            "directoryservices",
-            name,
-            {
-                "accountId": self.account,
-                "name": name,
-                "type": "http",
-                "httpPort": 8080,
-                "host": {
-                    "hostname": hostname,
-                    "resolverNetwork": {"tunnelIdRef": {"name": name, "policy": {"resolve": "Always"}}},
-                },
-            },
+            self.manifest("private/directory-service"),
             remote=lambda uid: f"{self.account_path}/connectivity/directory/services/{uid}",
         )
         require(
@@ -634,20 +436,8 @@ class Suite:
         )
         access = name + "-access"
         worker_path = f"{self.account_path}/workers/scripts/{name}/settings"
-        code = f'export default {{ fetch(request, env) {{ if (new URL(request.url).pathname === "/access") return new Response("access-probe"); return env.ORIGIN.fetch("http://{hostname}:8080/"); }} }};'
-        script = self.worker(
-            name,
-            code,
-            [
-                {
-                    "name": "ORIGIN",
-                    "type": "vpc_service",
-                    "serviceIdRef": {"name": name, "policy": {"resolve": "Always"}},
-                }
-            ],
-            access=access,
-            ready=False,
-        )
+        worker = self.manifest("private/worker")
+        script = self.worker(worker, ready=False)
         self.kubectl("wait", script, "--for=condition=Synced=False", "--timeout=90s")
         require(
             self.missing(worker_path, worker=True),
@@ -667,65 +457,14 @@ class Suite:
 
         try:
             token = self.managed(
-                "zero",
-                "TrustAccessServiceToken",
-                "trustaccessservicetokens",
-                name,
-                {"accountId": self.account, "name": name, "duration": "1h"},
-                secret="access-credentials",
-                remote=lambda uid: f"{self.account_path}/access/service_tokens/{uid}",
+                self.manifest("private/token"), remote=lambda uid: f"{self.account_path}/access/service_tokens/{uid}"
             )
             application = self.managed(
-                "zero",
-                "TrustAccessApplication",
-                "trustaccessapplications",
-                access,
-                {
-                    "accountId": self.account,
-                    "name": access,
-                    "type": "self_hosted",
-                    "domain": f"{name}.{self.subdomain}.workers.dev",
-                    "appLauncherVisible": False,
-                    "policies": [
-                        {
-                            "name": "service authentication",
-                            "decision": "non_identity",
-                            "precedence": 1,
-                            "include": [
-                                {
-                                    "serviceToken": {
-                                        "tokenIdRef": {
-                                            "name": name,
-                                            "policy": {"resolve": "Always"},
-                                        }
-                                    }
-                                }
-                            ],
-                        }
-                    ],
-                },
+                self.manifest("private/application"),
                 remote=lambda uid: f"{self.account_path}/access/apps/{uid}",
                 before_delete=release_access,
             )
-            self.apply(
-                {
-                    "apiVersion": "protection.crossplane.io/v1beta1",
-                    "kind": "Usage",
-                    "metadata": {"name": access, "namespace": self.namespace},
-                    "spec": {
-                        "of": {
-                            "apiVersion": "zero.upjet-cloudflare.m.upbound.io/v1alpha1",
-                            "kind": "TrustAccessApplication",
-                            "resourceRef": {"name": access},
-                        },
-                        "by": {
-                            "apiVersion": "workers.upjet-cloudflare.m.upbound.io/v1alpha1",
-                            "kind": "Script",
-                            "resourceRef": {"name": name},
-                        },
-                    },
-                }
-            )
+            self.apply(self.manifest("private/usage"))
             self.kubectl("wait", usage, "--for=condition=Ready", "--timeout=90s")
         finally:
             # Remove the Worker before its policy and token during cleanup.
@@ -733,8 +472,8 @@ class Suite:
                 (script, lambda: self.delete_and_verify(script, worker_path))
             ]
         self.ready(script)
-        self.worker_source(name, code)
-        self.endpoint(name, access)
+        self.worker_source(name, worker["spec"]["forProvider"]["content"])
+        self.managed(self.manifest("private/subdomain"))
         url = self.worker_url(name)
         expect_public(
             "unauthenticated Worker request denied", url + "/access", expected=(302, 401, 403), deny_access=True
@@ -831,18 +570,7 @@ class Suite:
             "test DNS hostname already exists",
         )
         txt = self.managed(
-            "dns",
-            "Record",
-            "records",
-            self.namespace,
-            {
-                "zoneId": zone_id,
-                "name": host,
-                "type": "TXT",
-                "content": "first",
-                "ttl": 60,
-            },
-            remote=lambda uid: f"{base}/dns_records/{uid}",
+            self.manifest("zone/txt", host=host, zone_id=zone_id), remote=lambda uid: f"{base}/dns_records/{uid}"
         )
         txt_path = f"{base}/dns_records/{self.remote_id(txt)}"
         require(
@@ -865,34 +593,15 @@ class Suite:
         )
         eventually("updated TXT record resolves externally", lambda: dns_value("second"))
         self.managed(
-            "dns",
-            "Record",
-            "records",
-            self.namespace + "-route",
-            {
-                "zoneId": zone_id,
-                "name": host,
-                "type": "A",
-                "content": "192.0.2.1",
-                "ttl": 1,
-                "proxied": True,
-            },
-            remote=lambda uid: f"{base}/dns_records/{uid}",
+            self.manifest("zone/address", host=host, zone_id=zone_id), remote=lambda uid: f"{base}/dns_records/{uid}"
         )
         worker = self.namespace + "-route"
-        self.worker(
-            worker,
-            'export default { fetch() { return new Response("route-probe"); } };',
-        )
-        self.endpoint(worker)
+        self.worker(self.manifest("zone/worker"))
+        self.managed(self.manifest("workers/subdomain", name=worker))
         expect_public("inline Worker response", self.worker_url(worker), body=b"route-probe")
-        route_params = {"zoneId": zone_id, "pattern": host + "/*", "script": worker}
+
         route = self.managed(
-            "workers",
-            "Route",
-            "routes",
-            self.namespace,
-            route_params,
+            self.manifest("zone/route", host=host, zone_id=zone_id),
             remote=lambda uid: f"{base}/workers/routes/{uid.split('/')[-1]}",
         )
         route_id = self.remote_id(route).split("/")[-1]
@@ -915,50 +624,31 @@ class Suite:
         )
         self.delete(route)
         require(
-            self.result(route_path)["pattern"] == route_params["pattern"],
+            self.result(route_path)["pattern"] == host + "/*",
             "retained Route disappeared",
         )
         self.cleanups.pop()
         self.managed(
-            "workers",
-            "Route",
-            "routes",
-            self.namespace,
-            route_params,
-            external=f"{zone_id}/{route_id}",
-            remote=route_path,
+            self.manifest("zone/route", host=host, zone_id=zone_id), external=f"{zone_id}/{route_id}", remote=route_path
         )
         expect_public("adopted Route still serves HTTPS", url + "/probe", body=b"route-probe")
         # Phase entrypoints are singleton zone resources. Never overwrite one
         # that existed before the test, including on a shared test zone.
         self.ruleset(
             base,
-            zone_id,
-            host,
-            "http_request_dynamic_redirect",
-            "redirect",
-            {
-                "fromValue": {
-                    "statusCode": 302,
-                    "targetUrl": {"value": url + "/target"},
-                    "preserveQueryString": False,
-                }
-            },
+            self.manifest("zone/redirect", zone_id=zone_id, host=host),
             lambda: expect_public(
                 "redirect through Ruleset", url + "/redirect", expected=(302,), location=url + "/target"
             ),
         )
         self.ruleset(
             base,
-            zone_id,
-            host,
-            "http_request_firewall_custom",
-            "block",
-            None,
+            self.manifest("zone/block", zone_id=zone_id, host=host),
             lambda: expect_public("block through Ruleset", url + "/block", expected=(403,)),
         )
 
-    def ruleset(self, base, zone_id, host, phase, action, parameters, verify):
+    def ruleset(self, base, obj, verify):
+        phase = obj["spec"]["forProvider"]["phase"]
         phase_path = f"{base}/rulesets/phases/{phase}/entrypoint"
         if not self.missing(phase_path):
             print(
@@ -966,29 +656,7 @@ class Suite:
                 flush=True,
             )
             return
-        rule = {
-            "action": action,
-            "enabled": True,
-            "expression": f'(http.host eq "{host}" and http.request.uri.path eq "/{action}")',
-            "description": "Disposable provider e2e rule",
-        }
-        if parameters:
-            rule["actionParameters"] = parameters
-        name = self.namespace + "-" + action
-        self.managed(
-            "cloudflare",
-            "Ruleset",
-            "rulesets",
-            name,
-            {
-                "zoneId": zone_id,
-                "name": name,
-                "kind": "zone",
-                "phase": phase,
-                "rules": [rule],
-            },
-            remote=lambda uid: f"{base}/rulesets/{uid}",
-        )
+        self.managed(obj, remote=lambda uid: f"{base}/rulesets/{uid}")
         verify()
 
 

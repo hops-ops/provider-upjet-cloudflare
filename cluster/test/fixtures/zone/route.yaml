@@ -1,0 +1,13 @@
+apiVersion: workers.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: Route
+metadata:
+  name: ${namespace}
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    zoneId: ${zone_id}
+    pattern: ${host}/*
+    script: ${namespace}-route

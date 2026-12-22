@@ -1,0 +1,18 @@
+apiVersion: zero.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: TrustTunnelCloudflared
+metadata:
+  name: ${namespace}-private
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    accountId: ${account}
+    name: ${namespace}-private
+    configSrc: local
+    tunnelSecretSecretRef:
+      name: tunnel-input
+      key: secret
+  writeConnectionSecretToRef:
+    name: tunnel-credentials

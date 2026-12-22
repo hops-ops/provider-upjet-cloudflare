@@ -24,3 +24,6 @@ cover.out
 /workers
 /r2
 /generator
+
+# Python e2e fixture renderer
+__pycache__/

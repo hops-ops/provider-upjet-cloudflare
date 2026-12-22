@@ -1,0 +1,15 @@
+apiVersion: dns.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: Record
+metadata:
+  name: ${namespace}
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    zoneId: ${zone_id}
+    name: ${host}
+    type: TXT
+    content: first
+    ttl: 60

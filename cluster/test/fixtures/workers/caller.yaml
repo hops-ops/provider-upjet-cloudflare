@@ -1,0 +1,24 @@
+apiVersion: workers.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: Script
+metadata:
+  name: ${namespace}-caller
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    accountId: ${account}
+    scriptName: ${namespace}-caller
+    compatibilityDate: '2025-02-14'
+    bindings:
+    - name: CALLBACK
+      type: service
+      serviceRef:
+        name: ${namespace}-target
+        policy:
+          resolve: Always
+  artifact:
+    ref: ${ref}
+    pullSecretRef:
+      name: ecr-pull

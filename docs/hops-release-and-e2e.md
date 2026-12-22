@@ -32,6 +32,17 @@ The live test creates two Workers and sends a real HTTPS request through the cal
 
 The Worker suite waits for a stable baseline, probes HTTP availability without retries during an update, restarts the Workers controller before rolling back, and verifies placement changes and removal through the Cloudflare API when the installed Script supports placement targets. The suite removes its kind cluster and run-specific ECR repositories. The Worker-only phase requires Workers Scripts Write.
 
+## Kubernetes fixtures
+
+The [YAML fixtures](../cluster/test/fixtures/) declare the providers, ProviderConfig, managed resources, Usage, and in-cluster workloads. For example, the [private Worker](../cluster/test/fixtures/private/worker.yaml) references the [Access application](../cluster/test/fixtures/private/application.yaml) and [DirectoryService](../cluster/test/fixtures/private/directory-service.yaml). The [Usage](../cluster/test/fixtures/private/usage.yaml) protects the application during teardown.
+
+The runners render placeholders such as `${namespace}` after parsing YAML, then pipe the resulting objects to `kubectl apply -f -`. They supply generated secrets at runtime, patch resources during lifecycle tests, and set the external name when adopting a retained bucket or route. CI installs PyYAML. To preview a fixture locally without contacting Kubernetes or Cloudflare, run the following from the repository root in a Python virtual environment.
+
+```sh
+python3 -m pip install PyYAML==6.0.3
+python3 cluster/test/render.py r2/bucket namespace=example account=00000000000000000000000000000000 | jq .
+```
+
 ## Expanded resource tests
 
 Apply the `cloudflare-resource-e2e` label to a PR in this repository to build and install the family, Workers, Zero Trust, Connectivity, R2, DNS, Cloudflare, and Account packages from the PR commit. The main workflow runs this suite before tagging. Each case uses a run-specific fixture in the existing kind cluster and verifies Cloudflare deletion. The suite continues to independent cases when another case fails.

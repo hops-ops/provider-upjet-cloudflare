@@ -1,0 +1,18 @@
+apiVersion: workers.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: Script
+metadata:
+  name: ${namespace}-route
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    accountId: ${account}
+    compatibilityDate: '2025-02-14'
+    mainModule: worker.js
+    content: |-
+      export default { fetch() { return new Response("route-probe"); } };
+    contentType: application/javascript+module
+    bindings: []
+    scriptName: ${namespace}-route

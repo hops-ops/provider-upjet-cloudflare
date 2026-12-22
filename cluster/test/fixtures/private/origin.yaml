@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: origin
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: origin
+  template:
+    metadata:
+      labels:
+        app: origin
+    spec:
+      containers:
+      - name: origin
+        image: busybox:1.37.0
+        command:
+        - sh
+        - -c
+        - mkdir -p /www; printf private-origin > /www/index.html; exec httpd -f -p 8080 -h /www
+        ports:
+        - containerPort: 8080
+      automountServiceAccountToken: false
