@@ -30,7 +30,7 @@ Apply the `cloudflare-e2e` label to a same-repository PR to run the live Worker 
 
 The live test creates two Workers and sends a real HTTPS request through the caller to its target. It checks the initial response, changes the target's code, rolls back, then confirms the provider deletes both Workers from Cloudflare. The stock provider uses inline module uploads and a service binding by name. When the installed CRD supports `serviceRef`, the caller uses that reference. When the installed CRD supports `spec.artifact`, the suite publishes OCI bundles to private ECR and also checks multi-module upload, static asset updates, and deletion after removing the registry Secret.
 
-The Worker suite also probes HTTP availability during an update, restarts the Workers controller before rolling back, and verifies placement changes and removal through the Cloudflare API when the installed Script supports placement targets. The suite removes its kind cluster and run-specific ECR repositories. The Worker-only phase requires Workers Scripts Write.
+The Worker suite waits for a stable baseline, probes HTTP availability without retries during an update, restarts the Workers controller before rolling back, and verifies placement changes and removal through the Cloudflare API when the installed Script supports placement targets. The suite removes its kind cluster and run-specific ECR repositories. The Worker-only phase requires Workers Scripts Write.
 
 ## Expanded resource tests
 
@@ -44,6 +44,8 @@ Apply the `cloudflare-resource-e2e` label to a PR in this repository to build an
 | Zero Trust and Connectivity | Create a tunnel and run a connector in kind, resolve a DirectoryService, require a ready Access application before upload, reject unauthenticated HTTPS requests, reach a private origin with a service token and rotate that token |
 | DNS and Routes | Create and update a TXT record and check public DNS, send HTTPS through a Worker Route, retain the route and adopt its zone-qualified ID |
 | Rulesets | Verify redirect and block rules through HTTPS in a previously unused phase entrypoint |
+
+The private Worker test fails immediately on any unauthenticated HTTP 2xx response. A namespaced Crossplane Usage protects the Access application while the Script exists. Cleanup also checks Kubernetes and Cloudflare before removing Access because the fallback API delete bypasses Crossplane. If cleanup cannot confirm Worker deletion, verify that the Worker is gone before manually removing the retained Access application.
 
 The suite needs only a few temporary Workers, a small HTTP origin and connector in kind, a Standard R2 bucket and one KV namespace. Every data operation uses fixed small content. No external origin server or paid infrastructure is provisioned. The zone cases use unique first-level hostnames beginning with `e2e-` so Universal SSL can cover them. They check that the zone belongs to the test account and the hostname is unused. Existing zone phase entrypoint rulesets are left alone, and the corresponding case reports a skip. Extended runs are serialized to avoid contention over singleton rulesets.
 

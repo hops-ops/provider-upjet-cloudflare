@@ -402,8 +402,7 @@ check_release() {
     # stable URL fails during the change.
     probe_upgrade() (
         for _ in {1..60}; do
-            local_response=$(curl -fsS --max-time 8 --retry 1 --retry-connrefused --retry-delay 1 \
-                "$probe_url")
+            local_response=$(curl -fsS --max-time 8 "$probe_url")
             [[ "$local_response" == module-v1 || "$local_response" == module-v2 ]]
             if [[ -f "$work/upgrade-finished" ]]; then
                 exit 0

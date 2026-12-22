@@ -50,7 +50,9 @@ def eventually(description, predicate, timeout=150):
     raise RuntimeError(f"Timed out waiting for {description}")
 
 
-def expect_public(description, url, *, headers=None, expected=(200,), body=None, location=None, timeout=150):
+def expect_public(
+    description, url, *, headers=None, expected=(200,), body=None, location=None, timeout=150, deny_access=False
+):
     """Probe the actual edge with curl and an uncached URL, preserving useful error status."""
     last = "no response"
 
@@ -90,6 +92,8 @@ def expect_public(description, url, *, headers=None, expected=(200,), body=None,
                 last = f"curl exit {result.returncode} (HTTP {result.stdout.strip()})"
                 return False
             status = int(result.stdout)
+            if deny_access:
+                require(not 200 <= status < 300, f"Unauthenticated Worker request succeeded (HTTP {status})")
             content = output.read_bytes()
             headers_text = header_file.read_text(encoding="latin-1").strip().split("\n\n")[-1]
             response_headers = email.parser.Parser().parsestr(headers_text.split("\n", 1)[-1])
@@ -204,6 +208,7 @@ class Suite:
         secret=None,
         ready=True,
         remote=None,
+        before_delete=None,
     ):
         api_group = f"{group}.upjet-cloudflare.m.upbound.io"
         resource = f"{plural}.{api_group}/{name}"
@@ -218,10 +223,16 @@ class Suite:
         metadata = {"name": name, "namespace": self.namespace}
         if external is not None:
             metadata["annotations"] = {"crossplane.io/external-name": external}
-        if isinstance(remote, str):
-            self.cleanups.append((resource, lambda: self.delete_and_verify(resource, remote)))
-        else:
-            self.cleanups.append((resource, lambda: self.delete(resource)))
+
+        def cleanup():
+            if before_delete:
+                before_delete()
+            if isinstance(remote, str):
+                self.delete_and_verify(resource, remote)
+            else:
+                self.delete(resource)
+
+        self.cleanups.append((resource, cleanup))
         self.apply(
             {
                 "apiVersion": f"{api_group}/v1alpha1",
@@ -233,11 +244,7 @@ class Suite:
         if ready:
             self.ready(resource)
         if callable(remote):
-            path = remote(self.remote_id(resource))
-            self.cleanups[-1] = (
-                resource,
-                lambda: self.delete_and_verify(resource, path),
-            )
+            remote = remote(self.remote_id(resource))
         return resource
 
     def delete_and_verify(self, resource, path):
@@ -646,6 +653,18 @@ class Suite:
             self.missing(worker_path, worker=True),
             "Worker uploaded before Access application was ready",
         )
+        usage = f"usages.protection.crossplane.io/{access}"
+
+        def release_access():
+            # A direct Cloudflare DELETE bypasses Usage admission. Keep Access
+            # if either the controller could recreate the script or it is live.
+            require(
+                not self.kubectl("get", script, "--ignore-not-found", "-o", "name").strip()
+                and self.missing(worker_path, worker=True),
+                f"Retaining Access application {access}: could not confirm deletion of {name}",
+            )
+            self.delete(usage)  # May already be garbage-collected with the script.
+
         try:
             token = self.managed(
                 "zero",
@@ -686,7 +705,28 @@ class Suite:
                     ],
                 },
                 remote=lambda uid: f"{self.account_path}/access/apps/{uid}",
+                before_delete=release_access,
             )
+            self.apply(
+                {
+                    "apiVersion": "protection.crossplane.io/v1beta1",
+                    "kind": "Usage",
+                    "metadata": {"name": access, "namespace": self.namespace},
+                    "spec": {
+                        "of": {
+                            "apiVersion": "zero.upjet-cloudflare.m.upbound.io/v1alpha1",
+                            "kind": "TrustAccessApplication",
+                            "resourceRef": {"name": access},
+                        },
+                        "by": {
+                            "apiVersion": "workers.upjet-cloudflare.m.upbound.io/v1alpha1",
+                            "kind": "Script",
+                            "resourceRef": {"name": name},
+                        },
+                    },
+                }
+            )
+            self.kubectl("wait", usage, "--for=condition=Ready", "--timeout=90s")
         finally:
             # Remove the Worker before its policy and token during cleanup.
             self.cleanups[:] = [c for c in self.cleanups if c[0] != script] + [
@@ -696,7 +736,9 @@ class Suite:
         self.worker_source(name, code)
         self.endpoint(name, access)
         url = self.worker_url(name)
-        expect_public("unauthenticated Worker request denied", url + "/access", expected=(302, 401, 403))
+        expect_public(
+            "unauthenticated Worker request denied", url + "/access", expected=(302, 401, 403), deny_access=True
+        )
         credentials = self.connection("access-credentials")
         headers = {
             "CF-Access-Client-Id": credentials["client_id"],
