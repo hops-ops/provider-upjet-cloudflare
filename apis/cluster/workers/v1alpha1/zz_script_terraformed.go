@@ -69,6 +69,17 @@ func (tr *Script) GetParameters() (map[string]any, error) {
 			return nil, err
 		}
 	}
+	if tr.GetDeletionTimestamp() == nil {
+		// Terraform keeps an omitted placement. Send an empty object only
+		// while Cloudflare still reports a mode, which clears it on upload.
+		if placement, ok := base["placement"].(map[string]any); ok && len(placement) == 0 {
+			delete(base, "placement")
+		}
+		observed := tr.Status.AtProvider.Placement
+		if _, declared := base["placement"]; !declared && observed != nil && observed.Mode != nil && *observed.Mode != "" {
+			base["placement"] = map[string]any{}
+		}
+	}
 	return workerartifact.Parameters(tr.Spec.Artifact, tr.Spec.ArtifactFiles, tr.GetDeletionTimestamp() != nil, "cloudflare_workers_script", base)
 }
 
@@ -129,6 +140,7 @@ func (tr *Script) LateInitialize(attrs []byte) (bool, error) {
 		return false, errors.Wrap(err, "failed to unmarshal Terraform state parameters for late-initialization")
 	}
 	opts := []resource.GenericLateInitializerOption{resource.WithZeroValueJSONOmitEmptyFilter(resource.CNameWildcard)}
+	opts = append(opts, resource.WithNameFilter("Placement"))
 
 	if tr.Spec.Artifact != nil {
 		for _, name := range []string{"Content", "ContentFile", "ContentSha256", "ContentType", "MainModule", "Modules", "Files", "BodyPart", "Assets", "KeepAssets"} {

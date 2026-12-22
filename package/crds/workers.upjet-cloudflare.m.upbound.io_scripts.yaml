@@ -796,8 +796,7 @@ spec:
                         type: number
                       mode:
                         description: |-
-                          (String) Apply Durable Object code updates immediately.
-                          Available values: "immediate", "deferred".
+                          (String) Use "smart" for Smart Placement or "targeted" with a single target.
                           Apply Durable Object code updates immediately.
                           Available values: "immediate", "deferred".
                         type: string
@@ -1199,24 +1198,23 @@ spec:
                     properties:
                       host:
                         description: |-
-                          (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+                          (String) TCP host:port for targeted placement.
                           Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
                         type: string
                       hostname:
                         description: |-
-                          (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+                          (String) HTTP hostname for targeted placement.
                           Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
                         type: string
                       mode:
                         description: |-
-                          (String) Apply Durable Object code updates immediately.
-                          Available values: "immediate", "deferred".
+                          (String) Use "smart" for Smart Placement or "targeted" with a single target.
                           Placement mode. "smart" enables [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement). "targeted" runs the Worker near the one entry in target, which is required.
                           Available values: "smart", "targeted".
                         type: string
                       region:
                         description: |-
-                          east-1" }] instead.
+                          (String) Use placement.target[].region with mode "targeted".
                           Not supported: setting it fails validation. Use mode='targeted' and target = [{ region = "aws:us-east-1" }] instead.
                         type: string
                       target:
@@ -1227,17 +1225,17 @@ spec:
                           properties:
                             host:
                               description: |-
-                                (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+                                (String) TCP host:port for targeted placement.
                                 TCP host:port for targeted placement.
                               type: string
                             hostname:
                               description: |-
-                                (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+                                (String) HTTP hostname for targeted placement.
                                 HTTP hostname for targeted placement.
                               type: string
                             region:
                               description: |-
-                                east-1" }] instead.
+                                east-1".
                                 Cloud region in format 'provider:region'.
                               type: string
                           type: object
@@ -1998,8 +1996,7 @@ spec:
                         type: number
                       mode:
                         description: |-
-                          (String) Apply Durable Object code updates immediately.
-                          Available values: "immediate", "deferred".
+                          (String) Use "smart" for Smart Placement or "targeted" with a single target.
                           Apply Durable Object code updates immediately.
                           Available values: "immediate", "deferred".
                         type: string
@@ -2401,24 +2398,23 @@ spec:
                     properties:
                       host:
                         description: |-
-                          (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+                          (String) TCP host:port for targeted placement.
                           Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
                         type: string
                       hostname:
                         description: |-
-                          (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+                          (String) HTTP hostname for targeted placement.
                           Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
                         type: string
                       mode:
                         description: |-
-                          (String) Apply Durable Object code updates immediately.
-                          Available values: "immediate", "deferred".
+                          (String) Use "smart" for Smart Placement or "targeted" with a single target.
                           Placement mode. "smart" enables [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement). "targeted" runs the Worker near the one entry in target, which is required.
                           Available values: "smart", "targeted".
                         type: string
                       region:
                         description: |-
-                          east-1" }] instead.
+                          (String) Use placement.target[].region with mode "targeted".
                           Not supported: setting it fails validation. Use mode='targeted' and target = [{ region = "aws:us-east-1" }] instead.
                         type: string
                       target:
@@ -2429,17 +2425,17 @@ spec:
                           properties:
                             host:
                               description: |-
-                                (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+                                (String) TCP host:port for targeted placement.
                                 TCP host:port for targeted placement.
                               type: string
                             hostname:
                               description: |-
-                                (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+                                (String) HTTP hostname for targeted placement.
                                 HTTP hostname for targeted placement.
                               type: string
                             region:
                               description: |-
-                                east-1" }] instead.
+                                east-1".
                                 Cloud region in format 'provider:region'.
                               type: string
                           type: object
@@ -2963,8 +2959,7 @@ spec:
                         type: number
                       mode:
                         description: |-
-                          (String) Apply Durable Object code updates immediately.
-                          Available values: "immediate", "deferred".
+                          (String) Use "smart" for Smart Placement or "targeted" with a single target.
                           Apply Durable Object code updates immediately.
                           Available values: "immediate", "deferred".
                         type: string
@@ -3437,12 +3432,12 @@ spec:
                     properties:
                       host:
                         description: |-
-                          (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+                          (String) TCP host:port for targeted placement.
                           Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
                         type: string
                       hostname:
                         description: |-
-                          (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+                          (String) HTTP hostname for targeted placement.
                           Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
                         type: string
                       lastAnalyzedAt:
@@ -3452,14 +3447,13 @@ spec:
                         type: string
                       mode:
                         description: |-
-                          (String) Apply Durable Object code updates immediately.
-                          Available values: "immediate", "deferred".
+                          (String) Use "smart" for Smart Placement or "targeted" with a single target.
                           Placement mode. "smart" enables [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement). "targeted" runs the Worker near the one entry in target, which is required.
                           Available values: "smart", "targeted".
                         type: string
                       region:
                         description: |-
-                          east-1" }] instead.
+                          (String) Use placement.target[].region with mode "targeted".
                           Not supported: setting it fails validation. Use mode='targeted' and target = [{ region = "aws:us-east-1" }] instead.
                         type: string
                       status:
@@ -3477,17 +3471,17 @@ spec:
                           properties:
                             host:
                               description: |-
-                                (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+                                (String) TCP host:port for targeted placement.
                                 TCP host:port for targeted placement.
                               type: string
                             hostname:
                               description: |-
-                                (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+                                (String) HTTP hostname for targeted placement.
                                 HTTP hostname for targeted placement.
                               type: string
                             region:
                               description: |-
-                                east-1" }] instead.
+                                east-1".
                                 Cloud region in format 'provider:region'.
                               type: string
                           type: object

@@ -37,6 +37,17 @@ func Configure() {
     if tr.Spec.Artifact != nil && tr.GetDeletionTimestamp() == nil {
         if err := tr.ValidateWorkerArtifactInputs(); err != nil { return nil, err }
     }
+    if tr.GetDeletionTimestamp() == nil {
+        // Terraform keeps an omitted placement. Send an empty object only
+        // while Cloudflare still reports a mode, which clears it on upload.
+        if placement, ok := base["placement"].(map[string]any); ok && len(placement) == 0 {
+            delete(base, "placement")
+        }
+        observed := tr.Status.AtProvider.Placement
+        if _, declared := base["placement"]; !declared && observed != nil && observed.Mode != nil && *observed.Mode != "" {
+            base["placement"] = map[string]any{}
+        }
+    }
     return workerartifact.Parameters(tr.Spec.Artifact, tr.Spec.ArtifactFiles, tr.GetDeletionTimestamp() != nil, "{{ .Terraform.ResourceType }}", base)
 {{ else }}    return base, json.TFParser.Unmarshal(p, &base)
 {{ end }}}
