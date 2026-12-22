@@ -16,6 +16,54 @@ import (
 	workerartifact "github.com/wildbitca/provider-upjet-cloudflare/apis/workerartifact"
 )
 
+type AgentsInitParameters struct {
+
+	// (Boolean) Whether caching is enabled for this Worker.
+	// Whether Agents observability is enabled for the Worker.
+	Enabled *bool `json:"enabled,omitempty" tf:"enabled,omitempty"`
+
+	// (Number) The sampling rate for incoming requests. From 0 to 1 (1 = 100%, 0.1 = 10%). Default is 1.
+	// The sampling rate for Agents observability. From 0 to 1 (1 = 100%, 0.1 = 10%). Defaults to the root head_sampling_rate.
+	HeadSamplingRate *float64 `json:"headSamplingRate,omitempty" tf:"head_sampling_rate,omitempty"`
+
+	// (Boolean) Whether Agents observability data is persisted for the Worker.
+	// Whether Agents observability data is persisted for the Worker.
+	Persist *bool `json:"persist,omitempty" tf:"persist,omitempty"`
+}
+
+type AgentsObservation struct {
+
+	// (Boolean) Whether caching is enabled for this Worker.
+	// Whether Agents observability is enabled for the Worker.
+	Enabled *bool `json:"enabled,omitempty" tf:"enabled,omitempty"`
+
+	// (Number) The sampling rate for incoming requests. From 0 to 1 (1 = 100%, 0.1 = 10%). Default is 1.
+	// The sampling rate for Agents observability. From 0 to 1 (1 = 100%, 0.1 = 10%). Defaults to the root head_sampling_rate.
+	HeadSamplingRate *float64 `json:"headSamplingRate,omitempty" tf:"head_sampling_rate,omitempty"`
+
+	// (Boolean) Whether Agents observability data is persisted for the Worker.
+	// Whether Agents observability data is persisted for the Worker.
+	Persist *bool `json:"persist,omitempty" tf:"persist,omitempty"`
+}
+
+type AgentsParameters struct {
+
+	// (Boolean) Whether caching is enabled for this Worker.
+	// Whether Agents observability is enabled for the Worker.
+	// +kubebuilder:validation:Optional
+	Enabled *bool `json:"enabled,omitempty" tf:"enabled,omitempty"`
+
+	// (Number) The sampling rate for incoming requests. From 0 to 1 (1 = 100%, 0.1 = 10%). Default is 1.
+	// The sampling rate for Agents observability. From 0 to 1 (1 = 100%, 0.1 = 10%). Defaults to the root head_sampling_rate.
+	// +kubebuilder:validation:Optional
+	HeadSamplingRate *float64 `json:"headSamplingRate,omitempty" tf:"head_sampling_rate,omitempty"`
+
+	// (Boolean) Whether Agents observability data is persisted for the Worker.
+	// Whether Agents observability data is persisted for the Worker.
+	// +kubebuilder:validation:Optional
+	Persist *bool `json:"persist,omitempty" tf:"persist,omitempty"`
+}
+
 type AssetsInitParameters struct {
 
 	// (Attributes) Configuration for assets within a Worker. (see below for nested schema)
@@ -242,9 +290,9 @@ type BindingsInitParameters struct {
 	TunnelID *string `json:"tunnelId,omitempty" tf:"tunnel_id,omitempty"`
 
 	// (String) The kind of resource that the binding provides.
-	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network".
+	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network", "worker_loader".
 	// The kind of resource that the binding provides.
-	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network".
+	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network", "worker_loader".
 	Type *string `json:"type,omitempty" tf:"type,omitempty"`
 
 	// (Set of String) Allowed operations with the key. Learn more.
@@ -412,9 +460,9 @@ type BindingsObservation struct {
 	TunnelID *string `json:"tunnelId,omitempty" tf:"tunnel_id,omitempty"`
 
 	// (String) The kind of resource that the binding provides.
-	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network".
+	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network", "worker_loader".
 	// The kind of resource that the binding provides.
-	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network".
+	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network", "worker_loader".
 	Type *string `json:"type,omitempty" tf:"type,omitempty"`
 
 	// (Set of String) Allowed operations with the key. Learn more.
@@ -652,9 +700,9 @@ type BindingsParameters struct {
 	TunnelID *string `json:"tunnelId,omitempty" tf:"tunnel_id,omitempty"`
 
 	// (String) The kind of resource that the binding provides.
-	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network".
+	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network", "worker_loader".
 	// The kind of resource that the binding provides.
-	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network".
+	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network", "worker_loader".
 	// +kubebuilder:validation:Optional
 	Type *string `json:"type" tf:"type,omitempty"`
 
@@ -862,7 +910,7 @@ type ExportsInitParameters struct {
 	Cache *CacheInitParameters `json:"cache,omitempty" tf:"cache,omitempty"`
 
 	// (String) The kind of resource that the binding provides.
-	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network".
+	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network", "worker_loader".
 	// The kind of entrypoint. A `type: worker` entry overrides the top-level `cache_options` for this specific entrypoint.
 	Type *string `json:"type,omitempty" tf:"type,omitempty"`
 }
@@ -873,7 +921,7 @@ type ExportsObservation struct {
 	Cache *CacheObservation `json:"cache,omitempty" tf:"cache,omitempty"`
 
 	// (String) The kind of resource that the binding provides.
-	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network".
+	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network", "worker_loader".
 	// The kind of entrypoint. A `type: worker` entry overrides the top-level `cache_options` for this specific entrypoint.
 	Type *string `json:"type,omitempty" tf:"type,omitempty"`
 }
@@ -885,7 +933,7 @@ type ExportsParameters struct {
 	Cache *CacheParameters `json:"cache,omitempty" tf:"cache,omitempty"`
 
 	// (String) The kind of resource that the binding provides.
-	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network".
+	// Available values: "ai", "ai_search", "ai_search_namespace", "messaging", "analytics_engine", "artifacts", "assets", "browser", "d1", "data_blob", "dispatch_namespace", "durable_object_namespace", "hyperdrive", "inherit", "images", "json", "kv_namespace", "media", "mtls_certificate", "plain_text", "pipelines", "k2", "queue", "ratelimit", "r2_bucket", "secret_text", "send_email", "service", "text_blob", "vectorize", "version_metadata", "secrets_store_secret", "flagship", "secret_key", "workflow", "wasm_module", "vpc_service", "vpc_network", "worker_loader".
 	// The kind of entrypoint. A `type: worker` entry overrides the top-level `cache_options` for this specific entrypoint.
 	// +kubebuilder:validation:Optional
 	Type *string `json:"type" tf:"type,omitempty"`
@@ -1018,7 +1066,7 @@ type LogsInitParameters struct {
 	// Whether [invocation logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#invocation-logs) are enabled for the Worker.
 	InvocationLogs *bool `json:"invocationLogs,omitempty" tf:"invocation_logs,omitempty"`
 
-	// (Boolean) Whether log persistence is enabled for the Worker.
+	// (Boolean) Whether Agents observability data is persisted for the Worker.
 	// Whether log persistence is enabled for the Worker.
 	Persist *bool `json:"persist,omitempty" tf:"persist,omitempty"`
 }
@@ -1041,7 +1089,7 @@ type LogsObservation struct {
 	// Whether [invocation logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#invocation-logs) are enabled for the Worker.
 	InvocationLogs *bool `json:"invocationLogs,omitempty" tf:"invocation_logs,omitempty"`
 
-	// (Boolean) Whether log persistence is enabled for the Worker.
+	// (Boolean) Whether Agents observability data is persisted for the Worker.
 	// Whether log persistence is enabled for the Worker.
 	Persist *bool `json:"persist,omitempty" tf:"persist,omitempty"`
 }
@@ -1068,7 +1116,7 @@ type LogsParameters struct {
 	// +kubebuilder:validation:Optional
 	InvocationLogs *bool `json:"invocationLogs" tf:"invocation_logs,omitempty"`
 
-	// (Boolean) Whether log persistence is enabled for the Worker.
+	// (Boolean) Whether Agents observability data is persisted for the Worker.
 	// Whether log persistence is enabled for the Worker.
 	// +kubebuilder:validation:Optional
 	Persist *bool `json:"persist,omitempty" tf:"persist,omitempty"`
@@ -1236,6 +1284,9 @@ type NamedHandlersParameters struct {
 
 type ObservabilityInitParameters struct {
 
+	// (Attributes) Agents observability settings for the Worker. (see below for nested schema)
+	Agents *AgentsInitParameters `json:"agents,omitempty" tf:"agents,omitempty"`
+
 	// (Boolean) Whether caching is enabled for this Worker.
 	// Whether observability is enabled for the Worker.
 	Enabled *bool `json:"enabled,omitempty" tf:"enabled,omitempty"`
@@ -1250,11 +1301,18 @@ type ObservabilityInitParameters struct {
 	// (Attributes) Log settings for the Worker. (see below for nested schema)
 	Logs *LogsInitParameters `json:"logs,omitempty" tf:"logs,omitempty"`
 
+	// (Boolean) Whether query strings are removed from request URLs in logs and traces.
+	// Whether query strings are removed from request URLs in logs and traces.
+	RedactQueryString *bool `json:"redactQueryString,omitempty" tf:"redact_query_string,omitempty"`
+
 	// (Attributes) Trace settings for the Worker. (see below for nested schema)
 	Traces *TracesInitParameters `json:"traces,omitempty" tf:"traces,omitempty"`
 }
 
 type ObservabilityObservation struct {
+
+	// (Attributes) Agents observability settings for the Worker. (see below for nested schema)
+	Agents *AgentsObservation `json:"agents,omitempty" tf:"agents,omitempty"`
 
 	// (Boolean) Whether caching is enabled for this Worker.
 	// Whether observability is enabled for the Worker.
@@ -1270,11 +1328,19 @@ type ObservabilityObservation struct {
 	// (Attributes) Log settings for the Worker. (see below for nested schema)
 	Logs *LogsObservation `json:"logs,omitempty" tf:"logs,omitempty"`
 
+	// (Boolean) Whether query strings are removed from request URLs in logs and traces.
+	// Whether query strings are removed from request URLs in logs and traces.
+	RedactQueryString *bool `json:"redactQueryString,omitempty" tf:"redact_query_string,omitempty"`
+
 	// (Attributes) Trace settings for the Worker. (see below for nested schema)
 	Traces *TracesObservation `json:"traces,omitempty" tf:"traces,omitempty"`
 }
 
 type ObservabilityParameters struct {
+
+	// (Attributes) Agents observability settings for the Worker. (see below for nested schema)
+	// +kubebuilder:validation:Optional
+	Agents *AgentsParameters `json:"agents,omitempty" tf:"agents,omitempty"`
 
 	// (Boolean) Whether caching is enabled for this Worker.
 	// Whether observability is enabled for the Worker.
@@ -1294,6 +1360,11 @@ type ObservabilityParameters struct {
 	// +kubebuilder:validation:Optional
 	Logs *LogsParameters `json:"logs,omitempty" tf:"logs,omitempty"`
 
+	// (Boolean) Whether query strings are removed from request URLs in logs and traces.
+	// Whether query strings are removed from request URLs in logs and traces.
+	// +kubebuilder:validation:Optional
+	RedactQueryString *bool `json:"redactQueryString,omitempty" tf:"redact_query_string,omitempty"`
+
 	// (Attributes) Trace settings for the Worker. (see below for nested schema)
 	// +kubebuilder:validation:Optional
 	Traces *TracesParameters `json:"traces,omitempty" tf:"traces,omitempty"`
@@ -1301,9 +1372,8 @@ type ObservabilityParameters struct {
 
 type OutboundInitParameters struct {
 
-	// (List of String) Pass information from the Dispatch Worker to the Outbound Worker through the parameters.
-	// Pass information from the Dispatch Worker to the Outbound Worker through the parameters.
-	Params []*string `json:"params,omitempty" tf:"params,omitempty"`
+	// (Attributes List) Pass information from the Dispatch Worker to the Outbound Worker through the parameters. (see below for nested schema)
+	Params []ParamsInitParameters `json:"params,omitempty" tf:"params,omitempty"`
 
 	// (Attributes) Outbound worker. (see below for nested schema)
 	Worker *WorkerInitParameters `json:"worker,omitempty" tf:"worker,omitempty"`
@@ -1311,9 +1381,8 @@ type OutboundInitParameters struct {
 
 type OutboundObservation struct {
 
-	// (List of String) Pass information from the Dispatch Worker to the Outbound Worker through the parameters.
-	// Pass information from the Dispatch Worker to the Outbound Worker through the parameters.
-	Params []*string `json:"params,omitempty" tf:"params,omitempty"`
+	// (Attributes List) Pass information from the Dispatch Worker to the Outbound Worker through the parameters. (see below for nested schema)
+	Params []ParamsObservation `json:"params,omitempty" tf:"params,omitempty"`
 
 	// (Attributes) Outbound worker. (see below for nested schema)
 	Worker *WorkerObservation `json:"worker,omitempty" tf:"worker,omitempty"`
@@ -1321,10 +1390,9 @@ type OutboundObservation struct {
 
 type OutboundParameters struct {
 
-	// (List of String) Pass information from the Dispatch Worker to the Outbound Worker through the parameters.
-	// Pass information from the Dispatch Worker to the Outbound Worker through the parameters.
+	// (Attributes List) Pass information from the Dispatch Worker to the Outbound Worker through the parameters. (see below for nested schema)
 	// +kubebuilder:validation:Optional
-	Params []*string `json:"params,omitempty" tf:"params,omitempty"`
+	Params []ParamsParameters `json:"params,omitempty" tf:"params,omitempty"`
 
 	// (Attributes) Outbound worker. (see below for nested schema)
 	// +kubebuilder:validation:Optional
@@ -1379,25 +1447,60 @@ type PackageDependenciesParameters struct {
 	PackageJSONVersion *string `json:"packageJsonVersion" tf:"package_json_version,omitempty"`
 }
 
+type ParamsInitParameters struct {
+
+	// (String) A JavaScript variable name for the binding.
+	// Name of the parameter.
+	Name *string `json:"name,omitempty" tf:"name,omitempty"`
+}
+
+type ParamsObservation struct {
+
+	// (String) A JavaScript variable name for the binding.
+	// Name of the parameter.
+	Name *string `json:"name,omitempty" tf:"name,omitempty"`
+}
+
+type ParamsParameters struct {
+
+	// (String) A JavaScript variable name for the binding.
+	// Name of the parameter.
+	// +kubebuilder:validation:Optional
+	Name *string `json:"name" tf:"name,omitempty"`
+}
+
 type PlacementInitParameters struct {
+
+	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	Host *string `json:"host,omitempty" tf:"host,omitempty"`
+
+	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	Hostname *string `json:"hostname,omitempty" tf:"hostname,omitempty"`
 
 	// (String) Apply Durable Object code updates immediately.
 	// Available values: "immediate", "deferred".
-	// Enables [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement).
-	//
-	// Targeted placement mode.
+	// Placement mode. "smart" enables [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement). "targeted" runs the Worker near the one entry in target, which is required.
 	// Available values: "smart", "targeted".
 	Mode *string `json:"mode,omitempty" tf:"mode,omitempty"`
+
+	// east-1" }] instead.
+	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ region = "aws:us-east-1" }] instead.
+	Region *string `json:"region,omitempty" tf:"region,omitempty"`
+
+	// (Attributes List) Array of placement targets (currently limited to single target). Requires mode='targeted'. (see below for nested schema)
+	Target []TargetInitParameters `json:"target,omitempty" tf:"target,omitempty"`
 }
 
 type PlacementObservation struct {
 
-	// (String) TCP host and port for targeted placement.
-	// TCP host and port for targeted placement.
+	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
 	Host *string `json:"host,omitempty" tf:"host,omitempty"`
 
-	// (String) HTTP hostname for targeted placement.
-	// HTTP hostname for targeted placement.
+	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
 	Hostname *string `json:"hostname,omitempty" tf:"hostname,omitempty"`
 
 	// (String) The last time the script was analyzed for Smart Placement.
@@ -1406,14 +1509,12 @@ type PlacementObservation struct {
 
 	// (String) Apply Durable Object code updates immediately.
 	// Available values: "immediate", "deferred".
-	// Enables [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement).
-	//
-	// Targeted placement mode.
+	// Placement mode. "smart" enables [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement). "targeted" runs the Worker near the one entry in target, which is required.
 	// Available values: "smart", "targeted".
 	Mode *string `json:"mode,omitempty" tf:"mode,omitempty"`
 
-	// (String) Cloud region for targeted placement in format 'provider:region'.
-	// Cloud region for targeted placement in format 'provider:region'.
+	// east-1" }] instead.
+	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ region = "aws:us-east-1" }] instead.
 	Region *string `json:"region,omitempty" tf:"region,omitempty"`
 
 	// (String) Status of Smart Placement.
@@ -1422,20 +1523,37 @@ type PlacementObservation struct {
 	// Available values: "SUCCESS", "UNSUPPORTED_APPLICATION", "INSUFFICIENT_INVOCATIONS".
 	Status *string `json:"status,omitempty" tf:"status,omitempty"`
 
-	// (Attributes List) Array of placement targets (currently limited to single target). (see below for nested schema)
+	// (Attributes List) Array of placement targets (currently limited to single target). Requires mode='targeted'. (see below for nested schema)
 	Target []TargetObservation `json:"target,omitempty" tf:"target,omitempty"`
 }
 
 type PlacementParameters struct {
 
+	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	// +kubebuilder:validation:Optional
+	Host *string `json:"host,omitempty" tf:"host,omitempty"`
+
+	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	// +kubebuilder:validation:Optional
+	Hostname *string `json:"hostname,omitempty" tf:"hostname,omitempty"`
+
 	// (String) Apply Durable Object code updates immediately.
 	// Available values: "immediate", "deferred".
-	// Enables [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement).
-	//
-	// Targeted placement mode.
+	// Placement mode. "smart" enables [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement). "targeted" runs the Worker near the one entry in target, which is required.
 	// Available values: "smart", "targeted".
 	// +kubebuilder:validation:Optional
 	Mode *string `json:"mode,omitempty" tf:"mode,omitempty"`
+
+	// east-1" }] instead.
+	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ region = "aws:us-east-1" }] instead.
+	// +kubebuilder:validation:Optional
+	Region *string `json:"region,omitempty" tf:"region,omitempty"`
+
+	// (Attributes List) Array of placement targets (currently limited to single target). Requires mode='targeted'. (see below for nested schema)
+	// +kubebuilder:validation:Optional
+	Target []TargetParameters `json:"target,omitempty" tf:"target,omitempty"`
 }
 
 type RenamedClassesInitParameters struct {
@@ -1688,7 +1806,7 @@ type ScriptInitParameters struct {
 	// (Attributes List) The list of npm packages that were installed and used when this Worker was built. (see below for nested schema)
 	PackageDependencies []PackageDependenciesInitParameters `json:"packageDependencies,omitempty" tf:"package_dependencies,omitempty"`
 
-	// (Attributes) Configuration for Smart Placement. Specify mode='smart' for Smart Placement, or one of region/hostname/host. (see below for nested schema)
+	// level region, hostname and host are not supported. (see below for nested schema)
 	Placement *PlacementInitParameters `json:"placement,omitempty" tf:"placement,omitempty"`
 
 	// (String) Name of the script, used in URLs and route configuration.
@@ -1845,7 +1963,7 @@ type ScriptObservation struct {
 	// (Attributes List) The list of npm packages that were installed and used when this Worker was built. (see below for nested schema)
 	PackageDependencies []PackageDependenciesObservation `json:"packageDependencies,omitempty" tf:"package_dependencies,omitempty"`
 
-	// (Attributes) Configuration for Smart Placement. Specify mode='smart' for Smart Placement, or one of region/hostname/host. (see below for nested schema)
+	// level region, hostname and host are not supported. (see below for nested schema)
 	Placement *PlacementObservation `json:"placement,omitempty" tf:"placement,omitempty"`
 
 	// (String, Deprecated) Available values: "smart", "targeted".
@@ -2004,7 +2122,7 @@ type ScriptParameters struct {
 	// +kubebuilder:validation:Optional
 	PackageDependencies []PackageDependenciesParameters `json:"packageDependencies,omitempty" tf:"package_dependencies,omitempty"`
 
-	// (Attributes) Configuration for Smart Placement. Specify mode='smart' for Smart Placement, or one of region/hostname/host. (see below for nested schema)
+	// level region, hostname and host are not supported. (see below for nested schema)
 	// +kubebuilder:validation:Optional
 	Placement *PlacementParameters `json:"placement,omitempty" tf:"placement,omitempty"`
 
@@ -2223,24 +2341,51 @@ type TailConsumersParameters struct {
 }
 
 type TargetInitParameters struct {
+
+	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	// TCP host:port for targeted placement.
+	Host *string `json:"host,omitempty" tf:"host,omitempty"`
+
+	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	// HTTP hostname for targeted placement.
+	Hostname *string `json:"hostname,omitempty" tf:"hostname,omitempty"`
+
+	// east-1" }] instead.
+	// Cloud region in format 'provider:region'.
+	Region *string `json:"region,omitempty" tf:"region,omitempty"`
 }
 
 type TargetObservation struct {
 
-	// (String) TCP host and port for targeted placement.
+	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
 	// TCP host:port for targeted placement.
 	Host *string `json:"host,omitempty" tf:"host,omitempty"`
 
-	// (String) HTTP hostname for targeted placement.
+	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
 	// HTTP hostname for targeted placement.
 	Hostname *string `json:"hostname,omitempty" tf:"hostname,omitempty"`
 
-	// (String) Cloud region for targeted placement in format 'provider:region'.
+	// east-1" }] instead.
 	// Cloud region in format 'provider:region'.
 	Region *string `json:"region,omitempty" tf:"region,omitempty"`
 }
 
 type TargetParameters struct {
+
+	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	// TCP host:port for targeted placement.
+	// +kubebuilder:validation:Optional
+	Host *string `json:"host,omitempty" tf:"host,omitempty"`
+
+	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	// HTTP hostname for targeted placement.
+	// +kubebuilder:validation:Optional
+	Hostname *string `json:"hostname,omitempty" tf:"hostname,omitempty"`
+
+	// east-1" }] instead.
+	// Cloud region in format 'provider:region'.
+	// +kubebuilder:validation:Optional
+	Region *string `json:"region,omitempty" tf:"region,omitempty"`
 }
 
 type TracesInitParameters struct {
@@ -2257,7 +2402,7 @@ type TracesInitParameters struct {
 	// The sampling rate for traces. From 0 to 1 (1 = 100%, 0.1 = 10%). Default is 1.
 	HeadSamplingRate *float64 `json:"headSamplingRate,omitempty" tf:"head_sampling_rate,omitempty"`
 
-	// (Boolean) Whether log persistence is enabled for the Worker.
+	// (Boolean) Whether Agents observability data is persisted for the Worker.
 	// Whether trace persistence is enabled for the Worker.
 	Persist *bool `json:"persist,omitempty" tf:"persist,omitempty"`
 
@@ -2282,7 +2427,7 @@ type TracesObservation struct {
 	// The sampling rate for traces. From 0 to 1 (1 = 100%, 0.1 = 10%). Default is 1.
 	HeadSamplingRate *float64 `json:"headSamplingRate,omitempty" tf:"head_sampling_rate,omitempty"`
 
-	// (Boolean) Whether log persistence is enabled for the Worker.
+	// (Boolean) Whether Agents observability data is persisted for the Worker.
 	// Whether trace persistence is enabled for the Worker.
 	Persist *bool `json:"persist,omitempty" tf:"persist,omitempty"`
 
@@ -2310,7 +2455,7 @@ type TracesParameters struct {
 	// +kubebuilder:validation:Optional
 	HeadSamplingRate *float64 `json:"headSamplingRate,omitempty" tf:"head_sampling_rate,omitempty"`
 
-	// (Boolean) Whether log persistence is enabled for the Worker.
+	// (Boolean) Whether Agents observability data is persisted for the Worker.
 	// Whether trace persistence is enabled for the Worker.
 	// +kubebuilder:validation:Optional
 	Persist *bool `json:"persist,omitempty" tf:"persist,omitempty"`
@@ -2364,6 +2509,10 @@ type TransferredClassesParameters struct {
 
 type WorkerInitParameters struct {
 
+	// (String) Entrypoint to invoke on the target Worker.
+	// Entrypoint to invoke on the outbound worker.
+	Entrypoint *string `json:"entrypoint,omitempty" tf:"entrypoint,omitempty"`
+
 	// (String) The environment of the script_name to bind to.
 	// Environment of the outbound worker.
 	Environment *string `json:"environment,omitempty" tf:"environment,omitempty"`
@@ -2375,6 +2524,10 @@ type WorkerInitParameters struct {
 
 type WorkerObservation struct {
 
+	// (String) Entrypoint to invoke on the target Worker.
+	// Entrypoint to invoke on the outbound worker.
+	Entrypoint *string `json:"entrypoint,omitempty" tf:"entrypoint,omitempty"`
+
 	// (String) The environment of the script_name to bind to.
 	// Environment of the outbound worker.
 	Environment *string `json:"environment,omitempty" tf:"environment,omitempty"`
@@ -2385,6 +2538,11 @@ type WorkerObservation struct {
 }
 
 type WorkerParameters struct {
+
+	// (String) Entrypoint to invoke on the target Worker.
+	// Entrypoint to invoke on the outbound worker.
+	// +kubebuilder:validation:Optional
+	Entrypoint *string `json:"entrypoint,omitempty" tf:"entrypoint,omitempty"`
 
 	// (String) The environment of the script_name to bind to.
 	// Environment of the outbound worker.
