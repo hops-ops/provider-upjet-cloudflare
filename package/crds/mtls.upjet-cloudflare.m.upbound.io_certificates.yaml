@@ -68,11 +68,20 @@ spec:
                       (Boolean) Indicates whether the certificate is a CA or leaf certificate.
                       Indicates whether the certificate is a CA or leaf certificate.
                     type: boolean
-                  certificates:
+                  certificatesSecretRef:
                     description: |-
                       (String) The uploaded root CA certificate or certificate chain. Certificates must be provided in PEM format with the certificate matching the private_key first in the chain.
                       The uploaded root CA certificate or certificate chain. Certificates must be provided in PEM format with the certificate matching the private_key first in the chain.
-                    type: string
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        description: Name of the secret.
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
                   name:
                     description: |-
                       (String) Optional unique name for the certificate. Only used for human readability.
@@ -116,11 +125,20 @@ spec:
                       (Boolean) Indicates whether the certificate is a CA or leaf certificate.
                       Indicates whether the certificate is a CA or leaf certificate.
                     type: boolean
-                  certificates:
+                  certificatesSecretRef:
                     description: |-
                       (String) The uploaded root CA certificate or certificate chain. Certificates must be provided in PEM format with the certificate matching the private_key first in the chain.
                       The uploaded root CA certificate or certificate chain. Certificates must be provided in PEM format with the certificate matching the private_key first in the chain.
-                    type: string
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        description: Name of the secret.
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
                   name:
                     description: |-
                       (String) Optional unique name for the certificate. Only used for human readability.
@@ -208,10 +226,9 @@ spec:
               rule: '!(''*'' in self.managementPolicies || ''Create'' in self.managementPolicies
                 || ''Update'' in self.managementPolicies) || has(self.forProvider.ca)
                 || (has(self.initProvider) && has(self.initProvider.ca))'
-            - message: spec.forProvider.certificates is a required parameter
+            - message: spec.forProvider.certificatesSecretRef is a required parameter
               rule: '!(''*'' in self.managementPolicies || ''Create'' in self.managementPolicies
-                || ''Update'' in self.managementPolicies) || has(self.forProvider.certificates)
-                || (has(self.initProvider) && has(self.initProvider.certificates))'
+                || ''Update'' in self.managementPolicies) || has(self.forProvider.certificatesSecretRef)'
           status:
             description: CertificateStatus defines the observed state of Certificate.
             properties:
@@ -227,11 +244,6 @@ spec:
                       (Boolean) Indicates whether the certificate is a CA or leaf certificate.
                       Indicates whether the certificate is a CA or leaf certificate.
                     type: boolean
-                  certificates:
-                    description: |-
-                      (String) The uploaded root CA certificate or certificate chain. Certificates must be provided in PEM format with the certificate matching the private_key first in the chain.
-                      The uploaded root CA certificate or certificate chain. Certificates must be provided in PEM format with the certificate matching the private_key first in the chain.
-                    type: string
                   expiresOn:
                     description: |-
                       (String) When the certificate expires.

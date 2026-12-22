@@ -53,9 +53,9 @@ func (in *CertificateInitParameters) DeepCopyInto(out *CertificateInitParameters
 		*out = new(bool)
 		**out = **in
 	}
-	if in.Certificates != nil {
-		in, out := &in.Certificates, &out.Certificates
-		*out = new(string)
+	if in.CertificatesSecretRef != nil {
+		in, out := &in.CertificatesSecretRef, &out.CertificatesSecretRef
+		*out = new(v2.LocalSecretKeySelector)
 		**out = **in
 	}
 	if in.Name != nil {
@@ -125,11 +125,6 @@ func (in *CertificateObservation) DeepCopyInto(out *CertificateObservation) {
 		*out = new(bool)
 		**out = **in
 	}
-	if in.Certificates != nil {
-		in, out := &in.Certificates, &out.Certificates
-		*out = new(string)
-		**out = **in
-	}
 	if in.ExpiresOn != nil {
 		in, out := &in.ExpiresOn, &out.ExpiresOn
 		*out = new(string)
@@ -195,9 +190,9 @@ func (in *CertificateParameters) DeepCopyInto(out *CertificateParameters) {
 		*out = new(bool)
 		**out = **in
 	}
-	if in.Certificates != nil {
-		in, out := &in.Certificates, &out.Certificates
-		*out = new(string)
+	if in.CertificatesSecretRef != nil {
+		in, out := &in.CertificatesSecretRef, &out.CertificatesSecretRef
+		*out = new(v2.LocalSecretKeySelector)
 		**out = **in
 	}
 	if in.Name != nil {

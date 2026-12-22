@@ -151,6 +151,64 @@ Worker `Script` resources can select digest-pinned OCI bundles of
 prebuilt modules and static assets with `spec.artifact`. See the
 [bundle format, examples and lifecycle](docs/worker-artifacts.md).
 
+## Worker mTLS certificate bindings
+
+Install the `mtls` sub-provider to upload a certificate and the `workers`
+sub-provider to bind it to a Worker. A namespaced `Certificate`
+(`mtls.upjet-cloudflare.m.upbound.io/v1alpha1`) can use the certificate
+chain and matching private key from a TLS Secret in its namespace:
+
+```yaml
+spec:
+  forProvider:
+    accountId: YOUR_ACCOUNT_ID
+    ca: false
+    certificatesSecretRef:
+      name: client-tls
+      key: tls.crt
+    privateKeySecretRef:
+      name: client-tls
+      key: tls.key
+```
+
+After the certificate is Ready, set a namespaced `Script` binding:
+
+```yaml
+spec:
+  forProvider:
+    bindings:
+    - name: ORIGIN_TLS
+      type: mtls_certificate
+      certificateIdRef:
+        name: client-certificate
+        namespace: certificates
+        policy:
+          resolve: Always
+```
+
+The explicit namespace is optional for references within the Script's
+namespace. A `certificateIdSelector` can select a Certificate by labels.
+An existing literal `certificateId` remains supported without the mTLS
+sub-provider. The Workers controller must have permission to read
+Certificate resources when resolving references.
+
+**Upgrading existing namespaced Certificates:** the previous
+`certificates` PEM string is replaced by `certificatesSecretRef`; the
+chain is also removed from observed status. Before upgrading, preserve
+the existing PEM in a Secret and pause certificate reconciliation.
+After the new API schema is available, update the existing object's
+spec to reference that same PEM, then resume reconciliation. Keep its
+external identity and private key reference. Observe-only Certificates
+can omit the certificate Secret reference.
+
+**Rotation:** changing the certificate chain or private key can require
+replacement in the underlying Cloudflare resource. Upjet protects an
+active resource from destruction during reconciliation. Create a new
+Certificate and Secret for each generation, wait until it is Ready,
+switch the binding to the new Certificate, verify the Worker, then
+retire the old generation. Use `policy.resolve: Always` so the reference
+is resolved again even if the previous certificate ID is already present.
+
 ## Report a Bug
 
 Open an [issue](https://github.com/wildbitca/provider-upjet-cloudflare/issues).
