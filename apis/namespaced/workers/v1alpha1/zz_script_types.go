@@ -133,7 +133,16 @@ type BindingsInitParameters struct {
 
 	// (String) Identifier of the certificate to bind to.
 	// Identifier of the certificate to bind to.
+	// +crossplane:generate:reference:type=github.com/wildbitca/provider-upjet-cloudflare/apis/namespaced/mtls/v1alpha1.Certificate
 	CertificateID *string `json:"certificateId,omitempty" tf:"certificate_id,omitempty"`
+
+	// Reference to a Certificate in mtls to populate certificateId.
+	// +kubebuilder:validation:Optional
+	CertificateIDRef *v2.NamespacedReference `json:"certificateIdRef,omitempty" tf:"-"`
+
+	// Selector for a Certificate in mtls to populate certificateId.
+	// +kubebuilder:validation:Optional
+	CertificateIDSelector *v2.NamespacedSelector `json:"certificateIdSelector,omitempty" tf:"-"`
 
 	// (String) The exported class name of the Durable Object.
 	// The exported class name of the Durable Object.
@@ -508,8 +517,17 @@ type BindingsParameters struct {
 
 	// (String) Identifier of the certificate to bind to.
 	// Identifier of the certificate to bind to.
+	// +crossplane:generate:reference:type=github.com/wildbitca/provider-upjet-cloudflare/apis/namespaced/mtls/v1alpha1.Certificate
 	// +kubebuilder:validation:Optional
 	CertificateID *string `json:"certificateId,omitempty" tf:"certificate_id,omitempty"`
+
+	// Reference to a Certificate in mtls to populate certificateId.
+	// +kubebuilder:validation:Optional
+	CertificateIDRef *v2.NamespacedReference `json:"certificateIdRef,omitempty" tf:"-"`
+
+	// Selector for a Certificate in mtls to populate certificateId.
+	// +kubebuilder:validation:Optional
+	CertificateIDSelector *v2.NamespacedSelector `json:"certificateIdSelector,omitempty" tf:"-"`
 
 	// (String) The exported class name of the Durable Object.
 	// The exported class name of the Durable Object.
