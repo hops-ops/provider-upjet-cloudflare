@@ -6,6 +6,23 @@ set -euo pipefail
 : "${GITHUB_RUN_ID:?}"
 run_worker_lifecycle=${RUN_WORKER_LIFECYCLE:-true}
 [[ "$run_worker_lifecycle" == true || "$run_worker_lifecycle" == false ]]
+run_resource_lifecycle=${RUN_RESOURCE_LIFECYCLE:-false}
+[[ "$run_resource_lifecycle" == true || "$run_resource_lifecycle" == false ]]
+if $run_resource_lifecycle && ! $run_worker_lifecycle; then
+    echo 'Resource lifecycle requires the live Worker lifecycle' >&2
+    exit 1
+fi
+groups=(config workers)
+if $run_resource_lifecycle; then
+    groups+=(zero connectivity r2 dns cloudflare account)
+fi
+package_name() {
+    if [[ "$1" == config ]]; then
+        echo provider-family-cloudflare
+    else
+        echo "provider-cloudflare-$1"
+    fi
+}
 
 host="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 prefix="${PACKAGE_REGISTRY#"$host/"}"
@@ -59,6 +76,10 @@ cleanup() {
     local result=$? name repo code
     trap - EXIT
     set +e
+    if [[ -n "${probe_pid:-}" ]]; then
+        kill "$probe_pid" 2>/dev/null
+        wait "$probe_pid" 2>/dev/null
+    fi
     if $manage_workers; then
         if (( result != 0 )); then
             kubectl get providers
@@ -91,16 +112,18 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-for package in provider-family-cloudflare provider-cloudflare-workers; do
+for group in "${groups[@]}"; do
+    package=$(package_name "$group")
     repo="$prefix/$package"
     aws ecr create-repository --repository-name "$repo" --image-tag-mutability IMMUTABLE >/dev/null
     repositories+=("$repo")
 done
 aws ecr get-login-password | jq -Rs --arg host "$host"     '{auths: {($host): {auth: ("AWS:" + rtrimstr("\n") | @base64)}}}' > "$DOCKER_CONFIG/config.json"
-crossplane xpkg push -f "packages/xpkg-config-amd64/provider-family-cloudflare-$VERSION.xpkg" \
-    "$PACKAGE_REGISTRY/provider-family-cloudflare:$VERSION"
-crossplane xpkg push -f "packages/xpkg-workers-amd64/provider-cloudflare-workers-$VERSION.xpkg" \
-    "$PACKAGE_REGISTRY/provider-cloudflare-workers:$VERSION"
+for group in "${groups[@]}"; do
+    package=$(package_name "$group")
+    crossplane xpkg push -f "packages/xpkg-$group-amd64/$package-$VERSION.xpkg" \
+        "$PACKAGE_REGISTRY/$package:$VERSION"
+done
 
 publish_bundle() (
     set -euo pipefail
@@ -168,8 +191,9 @@ YAML
 }
 
 create_registry_secret crossplane-system
-install_provider provider-family-cloudflare
-install_provider provider-cloudflare-workers
+for group in "${groups[@]}"; do
+    install_provider "$(package_name "$group")"
+done
 
 if [[ "$run_worker_lifecycle" == false ]]; then
     echo 'Verified both provider packages installed from private ECR.'
@@ -346,11 +370,65 @@ enable_endpoint "$target"
 enable_endpoint "$caller"
 check_release v1
 
+# Probe the public caller throughout an upgrade. Both versions are valid while
+# the edge is converging; HTTP errors and unexpected content fail the test.
+probe_upgrade() (
+    for _ in {1..60}; do
+        local_response=$(curl -fsS --max-time 8 --retry 1 --retry-connrefused --retry-delay 1 \
+            "https://$caller.$subdomain.workers.dev/module?e2e=$RANDOM")
+        [[ "$local_response" == module-v1 || "$local_response" == module-v2 ]]
+        if [[ -f "$work/upgrade-finished" ]]; then
+            exit 0
+        fi
+        sleep 2
+    done
+)
+probe_upgrade &
+probe_pid=$!
 apply_script "$target" v2
 check_release v2
+touch "$work/upgrade-finished"
+wait "$probe_pid"
+unset probe_pid
 
+echo 'Restarting the Workers controller before rollback'
+controller=$(kubectl -n crossplane-system get deployments -o json | jq -er '
+    [.items[] | select(any(.metadata.ownerReferences[]?; .kind == "ProviderRevision" and
+      (.name | startswith("hops-ops-provider-cloudflare-workers-")))) | .metadata.name]
+    | if length == 1 then .[0] else error("Expected one Workers controller deployment") end
+')
+kubectl -n crossplane-system rollout restart "deployment/$controller"
+kubectl -n crossplane-system rollout status "deployment/$controller" --timeout=3m
+check_release v2
 apply_script "$target" v1
 check_release v1
+
+if jq -e '.forProvider.properties.placement.properties | has("target")' <<< "$schema" >/dev/null; then
+    wait_placement() {
+        local expected=$1
+        for _ in {1..30}; do
+            if [[ "$(cloudflare_request GET "$target/settings")" == 200 ]] &&
+                jq -e --arg expected "$expected" '
+                    (.result.placement.mode // "") == $expected and
+                    ($expected == "" or any(.result.placement.target[]?; .region == "aws:us-east-1") or
+                      .result.placement.region == "aws:us-east-1")
+                ' "$work/cloudflare-response" >/dev/null; then
+                return 0
+            fi
+            sleep 5
+        done
+        echo "Worker placement did not converge to '$expected'" >&2
+        return 1
+    }
+    kubectl -n "$run" patch "$scripts" "$target" --type merge -p \
+        '{"spec":{"forProvider":{"placement":{"mode":"targeted","target":[{"region":"aws:us-east-1"}]}}}}'
+    wait_placement targeted
+    check_release v1
+    kubectl -n "$run" patch "$scripts" "$target" --type merge -p \
+        '{"spec":{"forProvider":{"placement":null}}}'
+    wait_placement ""
+    check_release v1
+fi
 
 # Artifact deletion must work after the upload credentials have been removed.
 if $artifact_enabled; then
@@ -359,3 +437,7 @@ fi
 delete_managed_workers
 wait_remote_absent "$caller"
 wait_remote_absent "$target"
+
+if $run_resource_lifecycle; then
+    python3 "$(dirname "$0")/resources-e2e.py" "$run" "$work/credentials.json" "$account" "$subdomain"
+fi

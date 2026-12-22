@@ -2,7 +2,7 @@
 
 ## Package releases
 
-After unit checks and the live Worker suite pass on `main`, the shared vnext workflow pushes a version tag with the repository's write-enabled `DEPLOY_KEY`. The tag workflow publishes the complete provider family for Linux amd64 and arm64 and creates the GitHub release with generated notes. The tag points to the tested commit on `main`.
+After unit checks and the live resource suites pass on `main`, the shared vnext workflow pushes a version tag with the repository's write-enabled `DEPLOY_KEY`. The tag workflow publishes the complete provider family for Linux amd64 and arm64 and creates the GitHub release with generated notes. The tag points to the tested commit on `main`.
 
 | OCI repository | Content |
 | --- | --- |
@@ -30,7 +30,34 @@ Apply the `cloudflare-e2e` label to a same-repository PR to run the live Worker 
 
 The live test creates two Workers and sends a real HTTPS request through the caller to its target. It checks the initial response, changes the target's code, rolls back, then confirms the provider deletes both Workers from Cloudflare. The stock provider uses inline module uploads and a service binding by name. When the installed CRD supports `serviceRef`, the caller uses that reference. When the installed CRD supports `spec.artifact`, the suite publishes OCI bundles to private ECR and also checks multi-module upload, static asset updates, and deletion after removing the registry Secret.
 
-The suite removes its kind cluster and run-specific ECR repositories. Access policies and tunnel traffic are outside this public Worker fixture. For the live phase, grant the dedicated test token Workers Scripts Write.
+The Worker suite also probes HTTP availability during an update, restarts the Workers controller before rolling back, and verifies placement changes and removal through the Cloudflare API when the installed Script supports placement targets. The suite removes its kind cluster and run-specific ECR repositories. The Worker-only phase requires Workers Scripts Write.
+
+## Expanded resource tests
+
+Apply the `cloudflare-resource-e2e` label to a PR in this repository to build and install the family, Workers, Zero Trust, Connectivity, R2, DNS, Cloudflare, and Account packages from the PR commit. The main workflow runs this suite before tagging. Each case uses a run-specific fixture in the existing kind cluster and verifies Cloudflare deletion. The suite continues to independent cases when another case fails.
+
+| Test | Live verification |
+| --- | --- |
+| Account | Observe the test account and compare its name with the API |
+| KV | Create a namespace and key, then read, update and delete the key |
+| R2 | Create a Standard bucket, retain and adopt it, write/read a tiny object through a Worker, enable and disable the managed domain, and test a custom domain when a zone is configured |
+| Zero Trust and Connectivity | Create a tunnel and run a connector in kind, resolve a DirectoryService, require a ready Access application before upload, reject unauthenticated HTTPS requests, reach a private origin with a service token and rotate that token |
+| DNS and Routes | Create and update a TXT record and check public DNS, send HTTPS through a Worker Route, retain the route and adopt its zone-qualified ID |
+| Rulesets | Verify redirect and block rules through HTTPS in a previously unused phase entrypoint |
+
+The suite needs only a few temporary Workers, a small HTTP origin and connector in kind, a Standard R2 bucket and one KV namespace. Every data operation uses fixed small content. No external origin server or paid infrastructure is provisioned. The zone cases use unique first-level hostnames beginning with `e2e-` so Universal SSL can cover them. They check that the zone belongs to the test account and the hostname is unused. Existing zone phase entrypoint rulesets are left alone, and the corresponding case reports a skip. Extended runs are serialized to avoid contention over singleton rulesets.
+
+### Additional test configuration
+
+Set `CLOUDFLARE_TEST_ZONE_NAME` (or `CLOUDFLARE_TEST_ZONE_ID`) as an environment variable in `cloudflare-e2e` for a delegated, active test zone. The test reports skipped zone cases when neither variable is configured. Enable R2 and Zero Trust Free in the dedicated account before running cases that use them. Keep the fixtures within the account's included usage.
+
+Grant the test account token these permissions in addition to Workers Scripts Write:
+
+- Account Settings Read, Workers KV Storage Write, Workers R2 Storage Write.
+- Access: Apps and Policies Write, Access: Service Tokens Write, Cloudflare Tunnel Write (or Cloudflare One Connectors Write), Connectivity Directory Admin.
+- For the selected test zone: Zone Read, DNS Write, Workers Routes Write, Dynamic Redirect Write, and Zone WAF Write.
+
+Use `cloudflare-e2e` when only the Worker lifecycle is needed. Use `cloudflare-resource-e2e` to exercise additional families. If a case fails, consult the job's reported API status codes and fixture cleanup results.
 
 ### Configure the live test
 

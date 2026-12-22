@@ -7,6 +7,10 @@ on:
         description: Exercise the deployed provider against the Cloudflare test account
         required: true
         type: boolean
+      run-resource-lifecycle:
+        description: Exercise additional Cloudflare resource families
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -42,7 +46,7 @@ jobs:
     with:
       version: ${{ needs.prepare.outputs.version }}
       registry: ${{ needs.prepare.outputs.registry }}
-      groups: '["config","workers"]'
+      groups: ${{ inputs.run-resource-lifecycle && '["config","workers","zero","connectivity","r2","dns","cloudflare","account"]' || '["config","workers"]' }}
       platforms: '["amd64"]'
 
   workers:
@@ -50,7 +54,10 @@ jobs:
     needs: [prepare, build]
     runs-on: ubuntu-24.04
     environment: cloudflare-e2e
-    timeout-minutes: 45
+    timeout-minutes: 55
+    concurrency:
+      group: ${{ inputs.run-resource-lifecycle && 'cloudflare-resource-e2e' || format('cloudflare-worker-e2e-{0}-{1}', github.run_id, github.run_attempt) }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -79,6 +86,9 @@ jobs:
         env:
           PACKAGE_REGISTRY: ${{ needs.prepare.outputs.registry }}
           RUN_WORKER_LIFECYCLE: ${{ inputs.run-worker-lifecycle }}
+          RUN_RESOURCE_LIFECYCLE: ${{ inputs.run-resource-lifecycle }}
+          CLOUDFLARE_TEST_ZONE_NAME: ${{ vars.CLOUDFLARE_TEST_ZONE_NAME }}
+          CLOUDFLARE_TEST_ZONE_ID: ${{ vars.CLOUDFLARE_TEST_ZONE_ID }}
           CLOUDFLARE_TEST_ACCOUNT_ID: ${{ vars.CLOUDFLARE_TEST_ACCOUNT_ID }}
           CLOUDFLARE_TEST_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_TEST_WORKERS_SUBDOMAIN }}
           CLOUDFLARE_TEST_API_TOKEN: ${{ inputs.run-worker-lifecycle && secrets.CLOUDFLARE_TEST_API_TOKEN || '' }}

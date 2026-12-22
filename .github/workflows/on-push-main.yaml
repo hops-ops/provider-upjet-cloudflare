@@ -29,6 +29,7 @@ jobs:
     secrets: inherit
     with:
       run-worker-lifecycle: true
+      run-resource-lifecycle: true
 
   version-and-tag:
     needs: [checks, live]
