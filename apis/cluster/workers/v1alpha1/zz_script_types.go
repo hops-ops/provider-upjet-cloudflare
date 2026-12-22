@@ -1471,21 +1471,20 @@ type ParamsParameters struct {
 
 type PlacementInitParameters struct {
 
-	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	// (String) TCP host:port for targeted placement.
 	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
 	Host *string `json:"host,omitempty" tf:"host,omitempty"`
 
-	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	// (String) HTTP hostname for targeted placement.
 	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
 	Hostname *string `json:"hostname,omitempty" tf:"hostname,omitempty"`
 
-	// (String) Apply Durable Object code updates immediately.
-	// Available values: "immediate", "deferred".
+	// (String) Use "smart" for Smart Placement or "targeted" with a single target.
 	// Placement mode. "smart" enables [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement). "targeted" runs the Worker near the one entry in target, which is required.
 	// Available values: "smart", "targeted".
 	Mode *string `json:"mode,omitempty" tf:"mode,omitempty"`
 
-	// east-1" }] instead.
+	// (String) Use placement.target[].region with mode "targeted".
 	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ region = "aws:us-east-1" }] instead.
 	Region *string `json:"region,omitempty" tf:"region,omitempty"`
 
@@ -1495,11 +1494,11 @@ type PlacementInitParameters struct {
 
 type PlacementObservation struct {
 
-	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	// (String) TCP host:port for targeted placement.
 	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
 	Host *string `json:"host,omitempty" tf:"host,omitempty"`
 
-	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	// (String) HTTP hostname for targeted placement.
 	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
 	Hostname *string `json:"hostname,omitempty" tf:"hostname,omitempty"`
 
@@ -1507,13 +1506,12 @@ type PlacementObservation struct {
 	// The last time the script was analyzed for [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement).
 	LastAnalyzedAt *string `json:"lastAnalyzedAt,omitempty" tf:"last_analyzed_at,omitempty"`
 
-	// (String) Apply Durable Object code updates immediately.
-	// Available values: "immediate", "deferred".
+	// (String) Use "smart" for Smart Placement or "targeted" with a single target.
 	// Placement mode. "smart" enables [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement). "targeted" runs the Worker near the one entry in target, which is required.
 	// Available values: "smart", "targeted".
 	Mode *string `json:"mode,omitempty" tf:"mode,omitempty"`
 
-	// east-1" }] instead.
+	// (String) Use placement.target[].region with mode "targeted".
 	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ region = "aws:us-east-1" }] instead.
 	Region *string `json:"region,omitempty" tf:"region,omitempty"`
 
@@ -1529,24 +1527,23 @@ type PlacementObservation struct {
 
 type PlacementParameters struct {
 
-	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	// (String) TCP host:port for targeted placement.
 	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
 	// +kubebuilder:validation:Optional
 	Host *string `json:"host,omitempty" tf:"host,omitempty"`
 
-	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	// (String) HTTP hostname for targeted placement.
 	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
 	// +kubebuilder:validation:Optional
 	Hostname *string `json:"hostname,omitempty" tf:"hostname,omitempty"`
 
-	// (String) Apply Durable Object code updates immediately.
-	// Available values: "immediate", "deferred".
+	// (String) Use "smart" for Smart Placement or "targeted" with a single target.
 	// Placement mode. "smart" enables [Smart Placement](https://developers.cloudflare.com/workers/configuration/smart-placement). "targeted" runs the Worker near the one entry in target, which is required.
 	// Available values: "smart", "targeted".
 	// +kubebuilder:validation:Optional
 	Mode *string `json:"mode,omitempty" tf:"mode,omitempty"`
 
-	// east-1" }] instead.
+	// (String) Use placement.target[].region with mode "targeted".
 	// Not supported: setting it fails validation. Use mode='targeted' and target = [{ region = "aws:us-east-1" }] instead.
 	// +kubebuilder:validation:Optional
 	Region *string `json:"region,omitempty" tf:"region,omitempty"`
@@ -1665,8 +1662,7 @@ type ScriptCodeUpdateStrategyInitParameters struct {
 	// Set the maximum number of seconds to wait before forcing the update. When omitted, the default maximum delay applies.
 	MaxDelay *float64 `json:"maxDelay,omitempty" tf:"max_delay,omitempty"`
 
-	// (String) Apply Durable Object code updates immediately.
-	// Available values: "immediate", "deferred".
+	// (String) Use "smart" for Smart Placement or "targeted" with a single target.
 	// Apply Durable Object code updates immediately.
 	// Available values: "immediate", "deferred".
 	Mode *string `json:"mode,omitempty" tf:"mode,omitempty"`
@@ -1678,8 +1674,7 @@ type ScriptCodeUpdateStrategyObservation struct {
 	// Set the maximum number of seconds to wait before forcing the update. When omitted, the default maximum delay applies.
 	MaxDelay *float64 `json:"maxDelay,omitempty" tf:"max_delay,omitempty"`
 
-	// (String) Apply Durable Object code updates immediately.
-	// Available values: "immediate", "deferred".
+	// (String) Use "smart" for Smart Placement or "targeted" with a single target.
 	// Apply Durable Object code updates immediately.
 	// Available values: "immediate", "deferred".
 	Mode *string `json:"mode,omitempty" tf:"mode,omitempty"`
@@ -1692,8 +1687,7 @@ type ScriptCodeUpdateStrategyParameters struct {
 	// +kubebuilder:validation:Optional
 	MaxDelay *float64 `json:"maxDelay,omitempty" tf:"max_delay,omitempty"`
 
-	// (String) Apply Durable Object code updates immediately.
-	// Available values: "immediate", "deferred".
+	// (String) Use "smart" for Smart Placement or "targeted" with a single target.
 	// Apply Durable Object code updates immediately.
 	// Available values: "immediate", "deferred".
 	// +kubebuilder:validation:Optional
@@ -2318,47 +2312,47 @@ type TailConsumersParameters struct {
 
 type TargetInitParameters struct {
 
-	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	// (String) TCP host:port for targeted placement.
 	// TCP host:port for targeted placement.
 	Host *string `json:"host,omitempty" tf:"host,omitempty"`
 
-	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	// (String) HTTP hostname for targeted placement.
 	// HTTP hostname for targeted placement.
 	Hostname *string `json:"hostname,omitempty" tf:"hostname,omitempty"`
 
-	// east-1" }] instead.
+	// east-1".
 	// Cloud region in format 'provider:region'.
 	Region *string `json:"region,omitempty" tf:"region,omitempty"`
 }
 
 type TargetObservation struct {
 
-	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	// (String) TCP host:port for targeted placement.
 	// TCP host:port for targeted placement.
 	Host *string `json:"host,omitempty" tf:"host,omitempty"`
 
-	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	// (String) HTTP hostname for targeted placement.
 	// HTTP hostname for targeted placement.
 	Hostname *string `json:"hostname,omitempty" tf:"hostname,omitempty"`
 
-	// east-1" }] instead.
+	// east-1".
 	// Cloud region in format 'provider:region'.
 	Region *string `json:"region,omitempty" tf:"region,omitempty"`
 }
 
 type TargetParameters struct {
 
-	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ host = "db.example.com:5432" }] instead.
+	// (String) TCP host:port for targeted placement.
 	// TCP host:port for targeted placement.
 	// +kubebuilder:validation:Optional
 	Host *string `json:"host,omitempty" tf:"host,omitempty"`
 
-	// (String) Not supported: setting it fails validation. Use mode='targeted' and target = [{ hostname = "api.example.com" }] instead.
+	// (String) HTTP hostname for targeted placement.
 	// HTTP hostname for targeted placement.
 	// +kubebuilder:validation:Optional
 	Hostname *string `json:"hostname,omitempty" tf:"hostname,omitempty"`
 
-	// east-1" }] instead.
+	// east-1".
 	// Cloud region in format 'provider:region'.
 	// +kubebuilder:validation:Optional
 	Region *string `json:"region,omitempty" tf:"region,omitempty"`
