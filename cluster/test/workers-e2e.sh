@@ -72,13 +72,15 @@ delete_managed_workers() {
         kubectl -n "$run" delete "$scripts" "$target" --ignore-not-found --timeout=2m
 }
 
+# Invoked by the parent shell EXIT trap.
+# shellcheck disable=SC2329
 cleanup() {
     local result=$? name repo code
     trap - EXIT
     set +e
-    if [[ -n "${probe_pid:-}" ]]; then
-        kill "$probe_pid" 2>/dev/null
-        wait "$probe_pid" 2>/dev/null
+    if [[ -n "${worker_test_pid:-}" ]]; then
+        kill "$worker_test_pid" 2>/dev/null
+        wait "$worker_test_pid" 2>/dev/null
     fi
     if $manage_workers; then
         if (( result != 0 )); then
@@ -364,70 +366,108 @@ check_release() {
     fi
 }
 
-apply_script "$target" v1
-apply_script "$caller" caller
-enable_endpoint "$target"
-enable_endpoint "$caller"
-check_release v1
+# Run the public Worker fixture in a separate shell so a failed assertion
+# still allows independent resource cases to report their results.
+(
+    trap - EXIT INT TERM
+    trap 'if [[ -n "${probe_pid:-}" ]]; then kill "$probe_pid" 2>/dev/null || true; wait "$probe_pid" 2>/dev/null || true; fi' EXIT
+    apply_script "$target" v1
+    apply_script "$caller" caller
+    enable_endpoint "$target"
+    enable_endpoint "$caller"
+    check_release v1
 
-# Probe the public caller throughout an upgrade. Both versions are valid while
-# the edge is converging; HTTP errors and unexpected content fail the test.
-probe_upgrade() (
-    for _ in {1..60}; do
-        local_response=$(curl -fsS --max-time 8 --retry 1 --retry-connrefused --retry-delay 1 \
-            "https://$caller.$subdomain.workers.dev/module?e2e=$RANDOM")
-        [[ "$local_response" == module-v1 || "$local_response" == module-v2 ]]
-        if [[ -f "$work/upgrade-finished" ]]; then
-            exit 0
-        fi
-        sleep 2
-    done
-)
-probe_upgrade &
-probe_pid=$!
-apply_script "$target" v2
-check_release v2
-touch "$work/upgrade-finished"
-wait "$probe_pid"
-unset probe_pid
-
-echo 'Restarting the Workers controller before rollback'
-controller=$(kubectl -n crossplane-system get deployments -o json | jq -er '
-    [.items[] | select(any(.metadata.ownerReferences[]?; .kind == "ProviderRevision" and
-      (.name | startswith("hops-ops-provider-cloudflare-workers-")))) | .metadata.name]
-    | if length == 1 then .[0] else error("Expected one Workers controller deployment") end
-')
-kubectl -n crossplane-system rollout restart "deployment/$controller"
-kubectl -n crossplane-system rollout status "deployment/$controller" --timeout=3m
-check_release v2
-apply_script "$target" v1
-check_release v1
-
-if jq -e '.forProvider.properties.placement.properties | has("target")' <<< "$schema" >/dev/null; then
-    wait_placement() {
-        local expected=$1
-        for _ in {1..30}; do
-            if [[ "$(cloudflare_request GET "$target/settings")" == 200 ]] &&
-                jq -e --arg expected "$expected" '
-                    (.result.placement.mode // "") == $expected and
-                    ($expected == "" or any(.result.placement.target[]?; .region == "aws:us-east-1") or
-                      .result.placement.region == "aws:us-east-1")
-                ' "$work/cloudflare-response" >/dev/null; then
-                return 0
+    # Wait for a stable endpoint before measuring availability during the upgrade.
+    # Use a fixed URL and a no-store response to avoid measuring first-use edge
+    # propagation or a cached response as a deployment outage.
+    probe_url="https://$caller.$subdomain.workers.dev/module?e2e=availability-$run"
+    stable=0
+    for _ in {1..30}; do
+        response=$(curl -fsS --max-time 8 "$probe_url") || response=""
+        if [[ "$response" == module-v1 ]]; then
+            stable=$((stable + 1))
+            if (( stable >= 3 )); then
+                break
             fi
-            sleep 5
+        else
+            stable=0
+        fi
+        sleep 3
+    done
+    if (( stable < 3 )); then
+        echo 'Caller did not reach a stable baseline for the rollout probe' >&2
+        exit 1
+    fi
+    # Both versions are valid while the edge converges. Record an error if the
+    # stable URL fails during the change.
+    probe_upgrade() (
+        for _ in {1..60}; do
+            local_response=$(curl -fsS --max-time 8 --retry 1 --retry-connrefused --retry-delay 1 \
+                "$probe_url")
+            [[ "$local_response" == module-v1 || "$local_response" == module-v2 ]]
+            if [[ -f "$work/upgrade-finished" ]]; then
+                exit 0
+            fi
+            sleep 2
         done
-        echo "Worker placement did not converge to '$expected'" >&2
-        return 1
-    }
-    kubectl -n "$run" patch "$scripts" "$target" --type merge -p \
-        '{"spec":{"forProvider":{"placement":{"mode":"targeted","target":[{"region":"aws:us-east-1"}]}}}}'
-    wait_placement targeted
+    )
+    probe_upgrade &
+    probe_pid=$!
+    apply_script "$target" v2
+    check_release v2
+    touch "$work/upgrade-finished"
+    probe_result=0
+    wait "$probe_pid" || probe_result=$?
+    unset probe_pid
+
+    echo 'Restarting the Workers controller before rollback'
+    controller=$(kubectl -n crossplane-system get deployments -o json | jq -er '
+        [.items[] | select(any(.metadata.ownerReferences[]?; .kind == "ProviderRevision" and
+          (.name | startswith("hops-ops-provider-cloudflare-workers-")))) | .metadata.name]
+        | if length == 1 then .[0] else error("Expected one Workers controller deployment") end
+    ')
+    kubectl -n crossplane-system rollout restart "deployment/$controller"
+    kubectl -n crossplane-system rollout status "deployment/$controller" --timeout=3m
+    check_release v2
+    apply_script "$target" v1
     check_release v1
-    kubectl -n "$run" patch "$scripts" "$target" --type merge -p \
-        '{"spec":{"forProvider":{"placement":null}}}'
-    wait_placement ""
-    check_release v1
+
+    if jq -e '.forProvider.properties.placement.properties | has("target")' <<< "$schema" >/dev/null; then
+        wait_placement() {
+            local expected=$1
+            for _ in {1..30}; do
+                if [[ "$(cloudflare_request GET "$target/settings")" == 200 ]] &&
+                    jq -e --arg expected "$expected" '
+                        (.result.placement.mode // "") == $expected and
+                        ($expected == "" or any(.result.placement.target[]?; .region == "aws:us-east-1") or
+                          .result.placement.region == "aws:us-east-1")
+                    ' "$work/cloudflare-response" >/dev/null; then
+                    return 0
+                fi
+                sleep 5
+            done
+            echo "Worker placement did not converge to '$expected'" >&2
+            jq -c '{placement: .result.placement, errors: [.errors[]? | .code]}' "$work/cloudflare-response" >&2
+            return 1
+        }
+        kubectl -n "$run" patch "$scripts" "$target" --type merge -p \
+            '{"spec":{"forProvider":{"placement":{"mode":"targeted","target":[{"region":"aws:us-east-1"}]}}}}'
+        wait_placement targeted
+        check_release v1
+        kubectl -n "$run" patch "$scripts" "$target" --type merge -p \
+            '{"spec":{"forProvider":{"placement":null}}}'
+        wait_placement ""
+        check_release v1
+    fi
+    exit "$probe_result"
+
+) &
+worker_test_pid=$!
+worker_result=0
+wait "$worker_test_pid" || worker_result=$?
+unset worker_test_pid
+if (( worker_result != 0 )); then
+    echo "Public Worker lifecycle failed (exit $worker_result)" >&2
 fi
 
 # Artifact deletion must work after the upload credentials have been removed.
@@ -439,5 +479,10 @@ wait_remote_absent "$caller"
 wait_remote_absent "$target"
 
 if $run_resource_lifecycle; then
-    python3 "$(dirname "$0")/resources-e2e.py" "$run" "$work/credentials.json" "$account" "$subdomain"
+    resource_result=0
+    python3 "$(dirname "$0")/resources-e2e.py" "$run" "$work/credentials.json" "$account" "$subdomain" || resource_result=$?
+    if (( resource_result != 0 )); then
+        exit "$resource_result"
+    fi
 fi
+exit "$worker_result"

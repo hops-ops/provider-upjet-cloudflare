@@ -55,7 +55,7 @@ Grant the test account token these permissions in addition to Workers Scripts Wr
 
 - Account Settings Read, Workers KV Storage Write, Workers R2 Storage Write.
 - Access: Apps and Policies Write, Access: Service Tokens Write, Cloudflare Tunnel Write (or Cloudflare One Connectors Write), Connectivity Directory Admin.
-- For the selected test zone: Zone Read, DNS Write, Workers Routes Write, Dynamic Redirect Write, and Zone WAF Write.
+- For the selected test zone: Zone Read, DNS Write, Workers Routes Write, Dynamic URL Redirects Write, and Zone WAF Write.
 
 Use `cloudflare-e2e` when only the Worker lifecycle is needed. Use `cloudflare-resource-e2e` to exercise additional families. If a case fails, consult the job's reported API status codes and fixture cleanup results.
 
