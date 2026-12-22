@@ -32,6 +32,41 @@ func TestWorkersRouteExternalName(t *testing.T) {
 			parameters:   map[string]interface{}{"zone_id": testZoneID},
 			want:         testZoneID + "/" + testRouteID,
 		},
+		"bare state ID without zone": {
+			idFn:         workersRouteExternalName.GetIDFn,
+			externalName: testRouteID,
+			want:         testRouteID,
+		},
+		"zone-qualified external name refreshes with bare route ID": {
+			idFn:         workersRouteExternalName.GetIDFn,
+			externalName: testZoneID + "/" + testRouteID,
+			parameters:   map[string]interface{}{"zone_id": testZoneID},
+			want:         testRouteID,
+		},
+		"zone-qualified external name imports unchanged": {
+			idFn:         workersRouteExternalName.GetImportIDFn,
+			externalName: testZoneID + "/" + testRouteID,
+			parameters:   map[string]interface{}{"zone_id": testZoneID},
+			want:         testZoneID + "/" + testRouteID,
+		},
+		"rejects cross-zone refresh": {
+			idFn:         workersRouteExternalName.GetIDFn,
+			externalName: "different-zone/" + testRouteID,
+			parameters:   map[string]interface{}{"zone_id": testZoneID},
+			wantErr:      true,
+		},
+		"rejects cross-zone import": {
+			idFn:         workersRouteExternalName.GetImportIDFn,
+			externalName: "different-zone/" + testRouteID,
+			parameters:   map[string]interface{}{"zone_id": testZoneID},
+			wantErr:      true,
+		},
+		"rejects malformed route import ID": {
+			idFn:         workersRouteExternalName.GetImportIDFn,
+			externalName: testZoneID + "/invalid/" + testRouteID,
+			parameters:   map[string]interface{}{"zone_id": testZoneID},
+			wantErr:      true,
+		},
 		"requires zone ID": {
 			idFn:         workersRouteExternalName.GetImportIDFn,
 			externalName: testRouteID,
