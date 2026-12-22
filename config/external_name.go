@@ -203,23 +203,41 @@ func attributeAsExternalName(attr string) config.ExternalName {
 	}
 }
 
-// workersRouteExternalName keeps the Cloudflare route ID as the Crossplane
-// external name while using the provider's required zone_id/route_id import ID.
+// workersRouteExternalName separates the route ID used by Read from the
+// zone_id/route_id required by import. Older composite external names are
+// accepted when their zone matches the Route's configured zone.
 var workersRouteExternalName = config.ExternalName{
 	SetIdentifierArgumentFn: config.NopSetIdentifierArgument,
 	GetExternalNameFn:       config.IDAsExternalName,
-	GetIDFn:                 config.ExternalNameAsID,
+	GetIDFn: func(_ context.Context, externalName string, parameters, _ map[string]interface{}) (string, error) {
+		return workersRouteID(externalName, parameters)
+	},
 	GetImportIDFn: func(_ context.Context, externalName string, parameters, _ map[string]interface{}) (string, error) {
-		if externalName == "" {
-			return "", nil
+		routeID, err := workersRouteID(externalName, parameters)
+		if err != nil || routeID == "" {
+			return "", err
 		}
 		zoneID, ok := parameters["zone_id"].(string)
 		if !ok || zoneID == "" {
 			return "", fmt.Errorf("cannot determine workers route import ID: zone_id is required")
 		}
-		return zoneID + "/" + externalName, nil
+		return zoneID + "/" + routeID, nil
 	},
 	DisableNameInitializer: true,
+}
+
+func workersRouteID(externalName string, parameters map[string]interface{}) (string, error) {
+	routeID, composite, err := extractLeafID(externalName, 2)
+	if err != nil {
+		return "", err
+	}
+	if composite {
+		zoneID, _ := parameters["zone_id"].(string)
+		if externalName != zoneID+"/"+routeID {
+			return "", fmt.Errorf("workers route: external name does not match zone_id")
+		}
+	}
+	return routeID, nil
 }
 
 func extractLeafID(externalName string, expectedSegments int) (string, bool, error) {

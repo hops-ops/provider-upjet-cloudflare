@@ -77,28 +77,30 @@ func TestWorkersRouteWorkspace(t *testing.T) {
 			// Simulate a successful create followed by pod replacement:
 			// the Kubernetes object persists, but the workspace does not.
 			id := testRouteID
-			meta.SetExternalName(route, id)
-			route.Status.AtProvider.ID = &id
-			restartDir := t.TempDir()
-			t.Setenv("TMPDIR", restartDir)
-			restarted := terraform.NewWorkspaceStore(logging.NewNopLogger(), terraform.WithDisableInit(true))
-			if _, err := restarted.Workspace(ctx, nil, route, setup, cfg); err != nil {
-				t.Fatalf("Workspace(existing Route after restart): %v", err)
-			}
-			var state struct {
-				Resources []struct {
-					Instances []struct {
-						Attributes map[string]any `json:"attributes"`
-					} `json:"instances"`
-				} `json:"resources"`
-			}
-			readRouteWorkspaceJSON(t, filepath.Join(restartDir, string(route.GetUID()), "terraform.tfstate"), &state)
-			if len(state.Resources) != 1 || len(state.Resources[0].Instances) != 1 {
-				t.Fatalf("expected one Route instance in the state used by refresh: %+v", state)
-			}
-			attrs := state.Resources[0].Instances[0].Attributes
-			if attrs["id"] != id || attrs["zone_id"] != zone {
-				t.Fatalf("state used by refresh has id %v and zone %v; want bare ID %q and zone %q", attrs["id"], attrs["zone_id"], id, zone)
+			for _, externalName := range []string{id, zone + "/" + id} {
+				meta.SetExternalName(route, externalName)
+				route.Status.AtProvider.ID = &id
+				restartDir := t.TempDir()
+				t.Setenv("TMPDIR", restartDir)
+				restarted := terraform.NewWorkspaceStore(logging.NewNopLogger(), terraform.WithDisableInit(true))
+				if _, err := restarted.Workspace(ctx, nil, route, setup, cfg); err != nil {
+					t.Fatalf("Workspace(existing Route after restart): %v", err)
+				}
+				var state struct {
+					Resources []struct {
+						Instances []struct {
+							Attributes map[string]any `json:"attributes"`
+						} `json:"instances"`
+					} `json:"resources"`
+				}
+				readRouteWorkspaceJSON(t, filepath.Join(restartDir, string(route.GetUID()), "terraform.tfstate"), &state)
+				if len(state.Resources) != 1 || len(state.Resources[0].Instances) != 1 {
+					t.Fatalf("expected one Route instance in the state used by refresh: %+v", state)
+				}
+				attrs := state.Resources[0].Instances[0].Attributes
+				if attrs["id"] != id || attrs["zone_id"] != zone {
+					t.Fatalf("state used by refresh has id %v and zone %v; want bare ID %q and zone %q", attrs["id"], attrs["zone_id"], id, zone)
+				}
 			}
 		})
 	}
