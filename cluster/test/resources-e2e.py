@@ -4,11 +4,13 @@
 import base64
 import contextlib
 import datetime
+import email.parser
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -21,8 +23,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request(url, headers=None, method="GET"):
-    req = urllib.request.Request(url, headers=headers or {}, method=method)
+def request(url, headers=None, method="GET", data=None):
+    req = urllib.request.Request(url, headers=headers or {}, method=method, data=data)
     try:
         with urllib.request.build_opener(NoRedirect()).open(req, timeout=12) as response:
             return response.status, response.read(), response.headers
@@ -46,6 +48,63 @@ def eventually(description, predicate, timeout=150):
             pass
         time.sleep(5)
     raise RuntimeError(f"Timed out waiting for {description}")
+
+
+def expect_public(description, url, *, headers=None, expected=(200,), body=None, location=None, timeout=150):
+    """Probe the actual edge with curl and an uncached URL, preserving useful error status."""
+    last = "no response"
+
+    def probe():
+        nonlocal last
+        separator = "&" if "?" in url else "?"
+        target = f"{url}{separator}e2e={time.time_ns()}"
+        # Access credentials are passed through stdin, never command arguments or logs.
+        config = "".join(f"header = {json.dumps(key + ': ' + value)}\n" for key, value in (headers or {}).items())
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "body"
+            header_file = Path(directory) / "headers"
+            result = subprocess.run(
+                [
+                    "curl",
+                    "--silent",
+                    "--show-error",
+                    "--max-time",
+                    "10",
+                    "--config",
+                    "-",
+                    "--output",
+                    str(output),
+                    "--dump-header",
+                    str(header_file),
+                    "--write-out",
+                    "%{http_code}",
+                    target,
+                ],
+                input=config,
+                text=True,
+                capture_output=True,
+                check=False,
+                timeout=15,
+            )
+            if result.returncode:
+                last = f"curl exit {result.returncode} (HTTP {result.stdout.strip()})"
+                return False
+            status = int(result.stdout)
+            content = output.read_bytes()
+            headers_text = header_file.read_text(encoding="latin-1").strip().split("\n\n")[-1]
+            response_headers = email.parser.Parser().parsestr(headers_text.split("\n", 1)[-1])
+            error_codes = re.findall(rb"(?:error code|error)\s*[: ]?\s*(\d{4})", content, re.IGNORECASE)
+            last = f"HTTP {status}, response bytes {len(content)}, Cloudflare errors {[c.decode() for c in error_codes[:3]]}"
+            return (
+                status in expected
+                and (body is None or content == body)
+                and (location is None or response_headers.get("Location") == location)
+            )
+
+    try:
+        eventually(description, probe, timeout=timeout)
+    except RuntimeError as error:
+        raise RuntimeError(f"{error} ({last})") from None
 
 
 class Suite:
@@ -252,9 +311,17 @@ class Suite:
             params["scriptName"] = name
         path = f"{self.account_path}/workers/scripts/{name}/settings"
         require(self.missing(path, worker=True), f"Worker {name} already exists")
-        resource = self.managed("workers", "Script", "scripts", name, params, ready=ready)
-        self.cleanups[-1] = (resource, lambda: self.delete_and_verify(resource, path))
+        resource = self.managed("workers", "Script", "scripts", name, params, ready=ready, remote=path)
+        if ready:
+            self.worker_source(name, code)
         return resource
+
+    def worker_source(self, name, code):
+        url = f"https://api.cloudflare.com/client/v4{self.account_path}/workers/scripts/{name}"
+        status, content, _ = request(url, self.api_headers)
+        print(
+            f"Worker source inspection: HTTP {status}, declared source present: {code.encode() in content}", flush=True
+        )
 
     def endpoint(self, name, access=None):
         params = {"accountId": self.account, "enabled": True, "previewsEnabled": False}
@@ -287,7 +354,9 @@ class Suite:
                 except Exception as error:  # noqa: BLE001 - keep independent tests and cleanup running
                     failures.append(f"{name}: {error}")
             self.cleanups.clear()
-            require(not failures, "Cleanup failed: " + "; ".join(failures))
+            original = sys.exc_info()[1]
+            prefix = f"{original}; " if original else ""
+            require(not failures, prefix + "Cleanup failed: " + "; ".join(failures))
 
     def observe_account(self):
         account = self.result(self.account_path)
@@ -373,32 +442,16 @@ class Suite:
         self.cleanups.pop()
         bucket = self.managed("r2", "Bucket", "buckets", name, params, external=name, remote=base)
         require(self.result(base)["name"] == name, "adopted bucket differs")
-        worker = f"{self.namespace}-storage"
-        self.worker(
-            worker,
-            """export default { async fetch(request, env) {
-          if (new URL(request.url).pathname !== "/probe") return new Response("Not found", {status:404});
-          if (request.method === "DELETE") { await env.BUCKET.delete("probe.txt"); return new Response("deleted"); }
-          await env.BUCKET.put("probe.txt", "r2-probe");
-          const object = await env.BUCKET.get("probe.txt");
-          return new Response(await object.text());
-        }};""",
-            [{"name": "BUCKET", "type": "r2_bucket", "bucketName": name}],
+        print("Verified retained R2 bucket adoption", flush=True)
+        object_url = "https://api.cloudflare.com/client/v4" + base + "/objects/probe.txt"
+        status, _, _ = request(object_url, {**self.api_headers, "Content-Type": "text/plain"}, "PUT", b"r2-probe")
+        require(status in (200, 201), f"R2 object PUT returned HTTP {status}")
+        self.cleanups.append(("R2 object", lambda: self.delete_object(object_url)))
+        require(
+            request(object_url, self.api_headers)[:2] == (200, b"r2-probe"),
+            "R2 object read did not return uploaded content",
         )
-        self.endpoint(worker)
-        self.cleanups.append(
-            (
-                "R2 object",
-                lambda: eventually(
-                    "R2 object deletion",
-                    lambda: request(self.worker_url(worker) + "/probe", method="DELETE")[:2] == (200, b"deleted"),
-                ),
-            )
-        )
-        eventually(
-            "R2 object write and read through Worker",
-            lambda: request(self.worker_url(worker) + "/probe")[:2] == (200, b"r2-probe"),
-        )
+        print("Verified R2 object write and read via API", flush=True)
         managed = self.managed(
             "r2",
             "ManagedDomain",
@@ -408,10 +461,7 @@ class Suite:
         )
         managed_path = base + "/domains/managed"
         managed_host = self.result(managed_path)["domain"]
-        eventually(
-            "R2 managed domain serves object",
-            lambda: request(f"https://{managed_host}/probe.txt")[:2] == (200, b"r2-probe"),
-        )
+        expect_public("R2 managed domain serves object", f"https://{managed_host}/probe.txt", body=b"r2-probe")
         self.patch(managed, {"spec": {"forProvider": {"enabled": False}}})
         eventually(
             "R2 managed domain disabled",
@@ -435,11 +485,20 @@ class Suite:
                 },
                 remote=path,
             )
-            eventually(
-                "R2 custom domain serves object",
-                lambda: request(f"https://{host}/probe.txt")[:2] == (200, b"r2-probe"),
-                timeout=360,
-            )
+            expect_public("R2 custom domain serves object", f"https://{host}/probe.txt", body=b"r2-probe", timeout=360)
+        worker = f"{self.namespace}-storage"
+        self.worker(
+            worker,
+            'export default { async fetch(request, env) { const obj = await env.BUCKET.get("probe.txt"); return new Response(await obj.text()); } };',
+            [{"name": "BUCKET", "type": "r2_bucket", "bucketName": name}],
+        )
+        self.endpoint(worker)
+        expect_public("R2 Worker binding reads object", self.worker_url(worker), body=b"r2-probe")
+
+    def delete_object(self, url):
+        status, _, _ = request(url, self.api_headers, "DELETE")
+        require(status in (200, 204, 404), f"R2 object DELETE returned HTTP {status}")
+        eventually("R2 object deletion", lambda: request(url, self.api_headers)[0] == 404)
 
     def private_worker(self):
         name = f"{self.namespace}-private"
@@ -478,6 +537,17 @@ class Suite:
             }
         )
         self.cleanups.append(("origin service", lambda: self.delete("service/origin")))
+
+        def origin_reachable():
+            try:
+                return (
+                    self.kubectl("exec", "deployment/origin", "--", "wget", "-qO-", f"http://{hostname}:8080/")
+                    == "private-origin"
+                )
+            except RuntimeError:
+                return False
+
+        eventually("private origin reachable inside kind", origin_reachable)
         self.secret("tunnel-input", {"secret": base64.b64encode(os.urandom(32)).decode()})
         tunnel = self.managed(
             "zero",
@@ -557,7 +627,7 @@ class Suite:
         )
         access = name + "-access"
         worker_path = f"{self.account_path}/workers/scripts/{name}/settings"
-        code = f'export default {{ fetch(request, env) {{ return env.ORIGIN.fetch("http://{hostname}:8080/"); }} }};'
+        code = f'export default {{ fetch(request, env) {{ if (new URL(request.url).pathname === "/access") return new Response("access-probe"); return env.ORIGIN.fetch("http://{hostname}:8080/"); }} }};'
         script = self.worker(
             name,
             code,
@@ -623,21 +693,16 @@ class Suite:
                 (script, lambda: self.delete_and_verify(script, worker_path))
             ]
         self.ready(script)
+        self.worker_source(name, code)
         self.endpoint(name, access)
         url = self.worker_url(name)
-        eventually(
-            "unauthenticated Worker request denied",
-            lambda: request(url)[0] in (302, 401, 403),
-        )
+        expect_public("unauthenticated Worker request denied", url + "/access", expected=(302, 401, 403))
         credentials = self.connection("access-credentials")
         headers = {
             "CF-Access-Client-Id": credentials["client_id"],
             "CF-Access-Client-Secret": credentials["client_secret"],
         }
-        eventually(
-            "Access-authenticated request through private tunnel",
-            lambda: request(url, headers)[:2] == (200, b"private-origin"),
-        )
+        expect_public("Access service token authenticates", url + "/access", headers=headers, body=b"access-probe")
         token_obs = self.get(token)["status"]["atProvider"]
         require(
             "clientSecretVersion" not in self.get(token)["spec"]["forProvider"],
@@ -669,18 +734,17 @@ class Suite:
             ),
         )
         rotated = self.connection("access-credentials")
-        eventually(
+        expect_public(
+            "rotated token authenticates",
+            url + "/access",
+            headers={"CF-Access-Client-Id": rotated["client_id"], "CF-Access-Client-Secret": rotated["client_secret"]},
+            body=b"access-probe",
+        )
+        expect_public(
             "rotated token can reach private origin",
-            lambda: (
-                request(
-                    url,
-                    {
-                        "CF-Access-Client-Id": rotated["client_id"],
-                        "CF-Access-Client-Secret": rotated["client_secret"],
-                    },
-                )[:2]
-                == (200, b"private-origin")
-            ),
+            url,
+            headers={"CF-Access-Client-Id": rotated["client_id"], "CF-Access-Client-Secret": rotated["client_secret"]},
+            body=b"private-origin",
         )
         require(self.remote_id(application), "Access application identity missing")
 
@@ -778,6 +842,8 @@ class Suite:
             worker,
             'export default { fetch() { return new Response("route-probe"); } };',
         )
+        self.endpoint(worker)
+        expect_public("inline Worker response", self.worker_url(worker), body=b"route-probe")
         route_params = {"zoneId": zone_id, "pattern": host + "/*", "script": worker}
         route = self.managed(
             "workers",
@@ -790,10 +856,8 @@ class Suite:
         route_id = self.remote_id(route).split("/")[-1]
         route_path = f"{base}/workers/routes/{route_id}"
         url = f"https://{host}"
-        eventually(
-            "HTTPS through Worker Route",
-            lambda: request(url + "/probe")[:2] == (200, b"route-probe"),
-        )
+        require(self.result(route_path)["script"] == worker, "Cloudflare Route points at a different Worker")
+        expect_public("HTTPS through Worker Route", url + "/probe", body=b"route-probe")
         self.patch(
             route,
             {
@@ -822,10 +886,7 @@ class Suite:
             external=f"{zone_id}/{route_id}",
             remote=route_path,
         )
-        eventually(
-            "adopted Route still serves HTTPS",
-            lambda: request(url + "/probe")[:2] == (200, b"route-probe"),
-        )
+        expect_public("adopted Route still serves HTTPS", url + "/probe", body=b"route-probe")
         # Phase entrypoints are singleton zone resources. Never overwrite one
         # that existed before the test, including on a shared test zone.
         self.ruleset(
@@ -841,9 +902,8 @@ class Suite:
                     "preserveQueryString": False,
                 }
             },
-            lambda: (
-                request(url + "/redirect")[0] == 302
-                and request(url + "/redirect")[2].get("Location") == url + "/target"
+            lambda: expect_public(
+                "redirect through Ruleset", url + "/redirect", expected=(302,), location=url + "/target"
             ),
         )
         self.ruleset(
@@ -853,7 +913,7 @@ class Suite:
             "http_request_firewall_custom",
             "block",
             None,
-            lambda: request(url + "/block")[0] == 403,
+            lambda: expect_public("block through Ruleset", url + "/block", expected=(403,)),
         )
 
     def ruleset(self, base, zone_id, host, phase, action, parameters, verify):
@@ -887,7 +947,7 @@ class Suite:
             },
             remote=lambda uid: f"{base}/rulesets/{uid}",
         )
-        eventually(f"Ruleset {action} verified through HTTPS", verify)
+        verify()
 
 
 def main():

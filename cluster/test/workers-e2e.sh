@@ -410,6 +410,8 @@ check_release() {
             fi
             sleep 2
         done
+        echo 'Rollout did not finish within the availability probe window' >&2
+        return 1
     )
     probe_upgrade &
     probe_pid=$!
@@ -442,6 +444,7 @@ check_release() {
                         ($expected == "" or any(.result.placement.target[]?; .region == "aws:us-east-1") or
                           .result.placement.region == "aws:us-east-1")
                     ' "$work/cloudflare-response" >/dev/null; then
+                    echo "Verified Worker placement mode '${expected:-off}'"
                     return 0
                 fi
                 sleep 5

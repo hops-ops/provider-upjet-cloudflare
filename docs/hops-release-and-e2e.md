@@ -40,7 +40,7 @@ Apply the `cloudflare-resource-e2e` label to a PR in this repository to build an
 | --- | --- |
 | Account | Observe the test account and compare its name with the API |
 | KV | Create a namespace and key, then read, update and delete the key |
-| R2 | Create a Standard bucket, retain and adopt it, write/read a tiny object through a Worker, enable and disable the managed domain, and test a custom domain when a zone is configured |
+| R2 | Create a Standard bucket, retain and adopt it, write/read a tiny object through the R2 API and read it from a Worker binding, enable and disable the managed domain, and test a custom domain when a zone is configured |
 | Zero Trust and Connectivity | Create a tunnel and run a connector in kind, resolve a DirectoryService, require a ready Access application before upload, reject unauthenticated HTTPS requests, reach a private origin with a service token and rotate that token |
 | DNS and Routes | Create and update a TXT record and check public DNS, send HTTPS through a Worker Route, retain the route and adopt its zone-qualified ID |
 | Rulesets | Verify redirect and block rules through HTTPS in a previously unused phase entrypoint |

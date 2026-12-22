@@ -50,7 +50,7 @@ jobs:
       platforms: '["amd64"]'
 
   workers:
-    name: ${{ inputs.run-worker-lifecycle && 'Live Worker lifecycle' || 'AWS package install' }}
+    name: ${{ inputs.run-resource-lifecycle && 'Live Cloudflare resource lifecycle' || (inputs.run-worker-lifecycle && 'Live Worker lifecycle' || 'AWS package install') }}
     needs: [prepare, build]
     runs-on: ubuntu-24.04
     environment: cloudflare-e2e
@@ -82,7 +82,7 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/hops-github-actions
           aws-region: ${{ env.AWS_REGION }}
-      - name: ${{ inputs.run-worker-lifecycle && 'Install packages and exercise Workers' || 'Install packages from ECR' }}
+      - name: ${{ inputs.run-resource-lifecycle && 'Install packages and exercise Cloudflare resources' || (inputs.run-worker-lifecycle && 'Install packages and exercise Workers' || 'Install packages from ECR') }}
         env:
           PACKAGE_REGISTRY: ${{ needs.prepare.outputs.registry }}
           RUN_WORKER_LIFECYCLE: ${{ inputs.run-worker-lifecycle }}
