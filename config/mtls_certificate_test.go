@@ -4,9 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+
+	"github.com/google/cel-go/cel"
+	apiextensions "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"sigs.k8s.io/yaml"
 	"strings"
 	"testing"
 
+	"github.com/crossplane/crossplane-runtime/v2/pkg/feature"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	"github.com/crossplane/upjet/v2/pkg/terraform"
@@ -92,9 +98,6 @@ func (certificateSecrets) GetSecretValue(_ context.Context, selector xpv2.Secret
 
 func TestMTLSCertificateSecretReferences(t *testing.T) {
 	cfg := GetProviderNamespaced().Resources["cloudflare_mtls_certificate"]
-	if !cfg.TerraformResource.Schema["certificates"].Sensitive {
-		t.Fatal("certificate chain is not configured as sensitive")
-	}
 	certificate := &mtls.Certificate{ObjectMeta: metav1.ObjectMeta{
 		Name: "client", Namespace: "certificates", UID: "client-uid",
 	}}
@@ -117,6 +120,17 @@ func TestMTLSCertificateSecretReferences(t *testing.T) {
 	if parameters["lifecycle"].(map[string]any)["prevent_destroy"] != true {
 		t.Fatal("certificate replacement must remain protected")
 	}
+	// Terraform can return the chain in state. Do not copy it back into
+	// the inline field during late initialization or into observed status.
+	if err := certificate.SetObservation(map[string]any{"certificates": "example-certificate", "id": "external-id"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := certificate.LateInitialize([]byte(`{"certificates":"example-certificate"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if certificate.GetID() != "external-id" {
+		t.Fatal("lost certificate ID")
+	}
 	serialized, err := json.Marshal(certificate)
 	if err != nil {
 		t.Fatal(err)
@@ -131,5 +145,104 @@ func TestMTLSCertificateSecretReferences(t *testing.T) {
 	certificate.SetManagementPolicies(xpv2.ManagementPolicies{xpv2.ManagementActionObserve})
 	if _, err := terraform.NewFileProducer(t.Context(), certificateSecrets{}, t.TempDir(), certificate, terraform.Setup{}, cfg); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMTLSCertificateInlineCompatibility(t *testing.T) {
+	cfg := GetProviderNamespaced().Resources["cloudflare_mtls_certificate"]
+	for _, tc := range []struct {
+		name, manifest, want string
+	}{
+		{"inline", `{"forProvider":{"certificates":"inline"}}`, "inline"},
+		{"init only", `{"forProvider":{},"initProvider":{"certificates":"initial"}}`, "initial"},
+		{"inline overrides init", `{"forProvider":{"certificates":"inline"},"initProvider":{"certificates":"initial"}}`, "inline"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &mtls.Certificate{ObjectMeta: metav1.ObjectMeta{Name: "client", Namespace: "certificates", UID: "client-uid"}}
+			if err := json.Unmarshal([]byte(tc.manifest), &c.Spec); err != nil {
+				t.Fatal(err)
+			}
+			flags := &feature.Flags{}
+			flags.Enable(feature.EnableBetaManagementPolicies)
+			producer, err := terraform.NewFileProducer(t.Context(), certificateSecrets{}, t.TempDir(), c, terraform.Setup{}, cfg, terraform.WithFileProducerFeatures(flags))
+			if err != nil {
+				t.Fatal(err)
+			}
+			params := producer.BuildMainTF()["resource"].(map[string]any)[cfg.Name].(map[string]any)[c.Name].(map[string]any)
+			if params["certificates"] != tc.want {
+				t.Fatal("inline chain did not reach Terraform")
+			}
+			if err := c.SetObservation(map[string]any{"certificates": tc.want}); err != nil {
+				t.Fatal(err)
+			}
+			if got := c.Status.AtProvider.Certificates; got == nil || *got != tc.want {
+				t.Fatal("existing observed chain was lost")
+			}
+		})
+	}
+}
+
+// Evaluate the actual generated rules, including manifests that predate the selector.
+func TestMTLSCertificateAdmission(t *testing.T) {
+	raw, err := os.ReadFile("../package/crds/mtls.upjet-cloudflare.m.upbound.io_certificates.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var crd apiextensions.CustomResourceDefinition
+	if err := yaml.Unmarshal(raw, &crd); err != nil {
+		t.Fatal(err)
+	}
+	env, err := cel.NewEnv(cel.Variable("self", cel.DynType))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var checks []cel.Program
+	for _, rule := range crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].XValidations {
+		ast, issues := env.Compile(rule.Rule)
+		if issues.Err() != nil {
+			t.Fatal(issues.Err())
+		}
+		program, err := env.Program(ast)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checks = append(checks, program)
+	}
+	for _, policy := range []string{"*", "Create", "Update", "Observe", "Delete"} {
+		for _, tc := range []struct {
+			inline, initial, secret, allowed bool
+		}{
+			{false, false, false, policy == "Observe" || policy == "Delete"},
+			{true, false, false, true},
+			{false, true, false, true},
+			{true, true, false, true},
+			{false, false, true, true},
+			{true, false, true, false},
+			{false, true, true, false},
+			{true, true, true, false},
+		} {
+			fp := map[string]any{"accountId": "id", "ca": false}
+			spec := map[string]any{"forProvider": fp, "managementPolicies": []string{policy}}
+			if tc.inline {
+				fp["certificates"] = "inline"
+			}
+			if tc.initial {
+				spec["initProvider"] = map[string]any{"certificates": "init"}
+			}
+			if tc.secret {
+				fp["certificatesSecretRef"] = map[string]any{"name": "client", "key": "tls.crt"}
+			}
+			allowed := true
+			for _, check := range checks {
+				result, _, err := check.Eval(map[string]any{"self": spec})
+				if err != nil {
+					t.Fatal(err)
+				}
+				allowed = allowed && result.Value() == true
+			}
+			if allowed != tc.allowed {
+				t.Errorf("policy=%s case=%+v allowed=%t", policy, tc, allowed)
+			}
+		}
 	}
 }

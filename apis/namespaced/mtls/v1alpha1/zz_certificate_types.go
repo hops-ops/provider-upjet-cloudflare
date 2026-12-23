@@ -25,7 +25,7 @@ type CertificateInitParameters struct {
 
 	// (String) The uploaded root CA certificate or certificate chain. Certificates must be provided in PEM format with the certificate matching the private_key first in the chain.
 	// The uploaded root CA certificate or certificate chain. Certificates must be provided in PEM format with the certificate matching the private_key first in the chain.
-	CertificatesSecretRef *v2.LocalSecretKeySelector `json:"certificatesSecretRef,omitempty" tf:"-"`
+	Certificates *string `json:"certificates,omitempty" tf:"certificates,omitempty"`
 
 	// (String) Optional unique name for the certificate. Only used for human readability.
 	// Optional unique name for the certificate. Only used for human readability.
@@ -45,6 +45,10 @@ type CertificateObservation struct {
 	// (Boolean) Indicates whether the certificate is a CA or leaf certificate.
 	// Indicates whether the certificate is a CA or leaf certificate.
 	CA *bool `json:"ca,omitempty" tf:"ca,omitempty"`
+
+	// (String) The uploaded root CA certificate or certificate chain. Certificates must be provided in PEM format with the certificate matching the private_key first in the chain.
+	// The uploaded root CA certificate or certificate chain. Certificates must be provided in PEM format with the certificate matching the private_key first in the chain.
+	Certificates *string `json:"certificates,omitempty" tf:"certificates,omitempty"`
 
 	// (String) When the certificate expires.
 	// When the certificate expires.
@@ -79,6 +83,9 @@ type CertificateObservation struct {
 }
 
 type CertificateParameters struct {
+	// CertificatesSecretRef selects a PEM chain from a Secret in this namespace.
+	// +optional
+	CertificatesSecretRef *v2.LocalSecretKeySelector `json:"certificatesSecretRef,omitempty" tf:"-"`
 
 	// (String) Identifier.
 	// Identifier.
@@ -93,7 +100,7 @@ type CertificateParameters struct {
 	// (String) The uploaded root CA certificate or certificate chain. Certificates must be provided in PEM format with the certificate matching the private_key first in the chain.
 	// The uploaded root CA certificate or certificate chain. Certificates must be provided in PEM format with the certificate matching the private_key first in the chain.
 	// +kubebuilder:validation:Optional
-	CertificatesSecretRef *v2.LocalSecretKeySelector `json:"certificatesSecretRef,omitempty" tf:"-"`
+	Certificates *string `json:"certificates,omitempty" tf:"certificates,omitempty"`
 
 	// (String) Optional unique name for the certificate. Only used for human readability.
 	// Optional unique name for the certificate. Only used for human readability.
@@ -144,7 +151,8 @@ type Certificate struct {
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	// +kubebuilder:validation:XValidation:rule="!('*' in self.managementPolicies || 'Create' in self.managementPolicies || 'Update' in self.managementPolicies) || has(self.forProvider.accountId) || (has(self.initProvider) && has(self.initProvider.accountId))",message="spec.forProvider.accountId is a required parameter"
 	// +kubebuilder:validation:XValidation:rule="!('*' in self.managementPolicies || 'Create' in self.managementPolicies || 'Update' in self.managementPolicies) || has(self.forProvider.ca) || (has(self.initProvider) && has(self.initProvider.ca))",message="spec.forProvider.ca is a required parameter"
-	// +kubebuilder:validation:XValidation:rule="!('*' in self.managementPolicies || 'Create' in self.managementPolicies || 'Update' in self.managementPolicies) || has(self.forProvider.certificatesSecretRef)",message="spec.forProvider.certificatesSecretRef is a required parameter"
+	// +kubebuilder:validation:XValidation:rule="!('*' in self.managementPolicies || 'Create' in self.managementPolicies || 'Update' in self.managementPolicies) || has(self.forProvider.certificates) || (has(self.initProvider) && has(self.initProvider.certificates)) || has(self.forProvider.certificatesSecretRef)",message="provide certificates or certificatesSecretRef"
+	// +kubebuilder:validation:XValidation:rule="!(has(self.forProvider.certificatesSecretRef) && (has(self.forProvider.certificates) || (has(self.initProvider) && has(self.initProvider.certificates))))",message="certificatesSecretRef conflicts with inline certificates"
 	Spec   CertificateSpec   `json:"spec"`
 	Status CertificateStatus `json:"status,omitempty"`
 }
