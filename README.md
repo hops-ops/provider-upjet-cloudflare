@@ -192,6 +192,15 @@ An existing literal `certificateId` remains supported without the mTLS
 sub-provider. The Workers controller must have permission to read
 Certificate resources when resolving references.
 
+**Shared clusters** — A reference or selector can name a Certificate in
+another namespace. The Workers controller resolves it with its own
+permissions and does not check that the Script's author can read that
+Certificate. A literal `certificateId` can likewise name any certificate
+on the Cloudflare account. Treat permission to create or update Scripts
+as permission to use every mTLS certificate that the Script's Cloudflare
+credentials can reach. Tenants that must not share certificates need
+separate Cloudflare accounts and credentials.
+
 **Compatibility** — Existing inline `forProvider.certificates` and
 `initProvider.certificates` values continue to work without migration.
 Inline users retain `status.atProvider.certificates`. To use a Secret,
