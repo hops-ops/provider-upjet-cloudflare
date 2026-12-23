@@ -1,0 +1,6 @@
+# Private by default. The kind suite supplies the server Secret.
+serverSecret: server
+public:
+  enabled: false
+  hostname: ""
+  clusterIssuer: ""

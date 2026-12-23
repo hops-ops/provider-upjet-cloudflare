@@ -6,7 +6,7 @@ probe="$run-mtls"
 issue_certificate() {
     local name=$1 issuer=$2 usage=$3 is_ca=false dns='[]'
     if [[ "$name" == root ]]; then is_ca=true; fi
-    if [[ "$name" == server ]]; then dns='[localhost]'; fi
+    if [[ "$name" == server ]]; then dns='[mtls-origin]'; fi
     kubectl -n "$run" create -f - <<YAML
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -87,6 +87,7 @@ YAML
     grep -q 'certificatesSecretRef conflicts with inline certificates' "$work/admission"
     [[ "$(leaf_digest g1)" != "$(leaf_digest g2)" ]]
     issue_certificate server signing 'digital signature, server auth'
+    helm install mtls-origin ./cluster/test/mtls-origin --namespace "$run" --wait --timeout 3m
     kubectl -n "$run" create configmap handshake --from-file=cluster/test/mtls-handshake.py
     kubectl -n "$run" create -f - <<'YAML'
 apiVersion: v1
@@ -122,8 +123,6 @@ spec:
               name: server
               items:
                 - {key: ca.crt, path: ca/ca.crt}
-                - {key: tls.crt, path: server/tls.crt}
-                - {key: tls.key, path: server/tls.key}
           - secret:
               name: g1
               items:

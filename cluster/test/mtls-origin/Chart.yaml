@@ -1,0 +1,4 @@
+apiVersion: v2
+name: mtls-origin
+description: Disposable TLS peer fingerprint fixture for Worker integration tests
+version: 0.1.0
