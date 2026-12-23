@@ -7,6 +7,7 @@ After unit checks and the live resource suites pass on `main`, the shared vnext 
 | OCI repository | Content |
 | --- | --- |
 | `ghcr.io/hops-ops/provider-family-cloudflare` | Shared ProviderConfig APIs |
+| `ghcr.io/hops-ops/provider-cloudflare-mtls` | Client certificates |
 | `ghcr.io/hops-ops/provider-cloudflare-workers` | Worker Scripts, routes, and endpoints |
 | `ghcr.io/hops-ops/provider-cloudflare-zero` | Cloudflare Zero Trust |
 | `ghcr.io/hops-ops/provider-cloudflare-connectivity` | Private origin connectivity |
@@ -24,7 +25,7 @@ Use the same tag for the family and each sub-provider. Run `make print.family.gr
 
 ## Live Worker suite on Hops
 
-On same-repository PRs, the AWS check pushes the branch's family and Workers xpkgs to private ECR, installs both into an ephemeral kind cluster, and waits for the providers to become Healthy. It uses the Hops AWS test account through the same GitHub OIDC role as the EKS configuration tests.
+On same-repository PRs, the AWS check pushes the branch's family, Workers and mTLS xpkgs to private ECR, installs them into an ephemeral kind cluster, and waits for the providers to become Healthy. It uses the Hops AWS test account through the same GitHub OIDC role as the EKS configuration tests.
 
 Apply the `cloudflare-e2e` label to a same-repository PR to run the live Worker lifecycle. The live test is required on `main` before vnext tags a release. The suite reads the installed Worker CRD to select the inputs the branch supports.
 
@@ -71,6 +72,36 @@ For expanded runs, grant `CLOUDFLARE_TEST_API_TOKEN` these permissions in additi
 - For the selected test zone: Zone Read, DNS Write, Workers Routes Write, Dynamic URL Redirects Write, and Zone WAF Write.
 
 Use `cloudflare-e2e` when only the Worker lifecycle is needed. Use `cloudflare-resource-e2e` to exercise additional families. If a case fails, consult the job's reported API status codes and fixture cleanup results.
+
+### Certificate lifecycle
+
+Every same-repository PR installs cert-manager in kind. A disposable CA signs
+a server certificate and two distinct client certificates. The suite tests
+inline and Secret-backed inputs against the installed CRD using server-side
+dry runs and checks that mixed inputs fail admission. A loopback TLS server
+inside a Pod rejects an anonymous client and verifies both leaf fingerprints.
+The Pod mounts only the test leaf Secrets and public CA certificate.
+
+To exercise Cloudflare, apply both `cloudflare-e2e` and `cloudflare-resource-e2e`
+on a same-repository PR. This requires **SSL and Certificates Edit** in
+addition to Workers permissions. Set the `cloudflare-e2e` environment variable
+`CLOUDFLARE_TEST_MTLS_HOST` to a dedicated, DNS-only HTTPS hostname with
+a publicly trusted server certificate. The origin must request a client
+certificate, require proof of the corresponding private key and return the
+lowercase SHA-256 hex digest of the presented DER leaf on `GET /peer-sha256`.
+It must accommodate a new ephemeral issuer per run. Use an isolated test
+endpoint that grants no access based on these certificates.
+
+The extra Worker calls only that fixed destination. The test checks the
+inline generation, switches `certificateIdRef` to a Secret-backed generation
+with `resolve: Always`, checks the second fingerprint, retires the first
+certificate and checks the second fingerprint again. Cleanup deletes the
+Worker before its active certificate and checks Cloudflare for deletion.
+After an interrupted run, look for `hops-cf-<run-id>-<run-attempt>-mtls`
+and the corresponding `-g1` and `-g2` certificates.
+
+The ordinary Worker suite and main release run include the kind test.
+The live mTLS check requires both PR labels and fails if its host is missing.
 
 ### Configure the live test
 

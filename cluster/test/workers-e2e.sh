@@ -11,6 +11,9 @@ run_resource_lifecycle=${RUN_RESOURCE_LIFECYCLE:-false}
 groups=(config workers)
 if $run_resource_lifecycle; then
     groups+=(zero connectivity r2 dns cloudflare account)
+else
+    # Certificate coverage belongs to the Worker suite.
+    groups+=(mtls)
 fi
 package_name() {
     if [[ "$1" == config ]]; then
@@ -19,6 +22,14 @@ package_name() {
         echo "provider-cloudflare-$1"
     fi
 }
+
+run_mtls_lifecycle=${RUN_MTLS_LIFECYCLE:-false}
+[[ "$run_mtls_lifecycle" == true || "$run_mtls_lifecycle" == false ]]
+if $run_mtls_lifecycle; then
+    [[ "$run_worker_lifecycle" == true && "$run_resource_lifecycle" == false ]]
+    : "${MTLS_TEST_HOST:?Set CLOUDFLARE_TEST_MTLS_HOST to the DNS-only test origin}"
+    [[ "$MTLS_TEST_HOST" =~ ^[a-z0-9][a-z0-9.-]+[.][a-z]+$ ]]
+fi
 
 host="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 prefix="${PACKAGE_REGISTRY#"$host/"}"
@@ -38,6 +49,9 @@ mkdir -p "$DOCKER_CONFIG"
 repositories=()
 cluster_created=false
 manage_workers=false
+manage_mtls=false
+# shellcheck source=cluster/test/mtls-e2e.sh
+source ./cluster/test/mtls-e2e.sh
 
 cloudflare_request() {
     local method=$1 path=$2
@@ -81,6 +95,9 @@ cleanup() {
     if [[ -n "${worker_test_pid:-}" ]]; then
         kill "$worker_test_pid" 2>/dev/null
         wait "$worker_test_pid" 2>/dev/null
+    fi
+    if $manage_mtls; then
+        delete_mtls_resources || result=1
     fi
     if $manage_workers; then
         if (( result != 0 )); then
@@ -191,9 +208,13 @@ create_registry_secret crossplane-system
 for group in "${groups[@]}"; do
     install_provider "$(package_name "$group")"
 done
+kubectl create namespace "$run"
+if ! $run_resource_lifecycle; then
+    prepare_mtls
+fi
 
 if ! $run_worker_lifecycle && ! $run_resource_lifecycle; then
-    echo 'Verified both provider packages installed from private ECR.'
+    echo 'Verified family, Workers and mTLS packages plus local certificate issuance.'
     exit 0
 fi
 
@@ -220,7 +241,6 @@ if $run_worker_lifecycle && { ! remote_absent "$target" || ! remote_absent "$cal
     exit 1
 fi
 
-kubectl create namespace "$run"
 create_registry_secret "$run"
 kubectl -n "$run" create secret generic cloudflare --from-file=credentials="$work/credentials.json"
 render provider-config "namespace=$run" | kubectl apply -f -
@@ -413,6 +433,14 @@ wait "$worker_test_pid" || worker_result=$?
 unset worker_test_pid
 if (( worker_result != 0 )); then
     echo "Public Worker lifecycle failed (exit $worker_result)" >&2
+fi
+
+if ! $run_mtls_lifecycle; then
+    echo 'Live Cloudflare mTLS rotation was not requested.'
+elif (( worker_result != 0 )); then
+    echo 'Skipped live Cloudflare mTLS rotation after the Worker lifecycle failure.' >&2
+else
+    test_mtls_rotation
 fi
 
 # Artifact deletion must work after the upload credentials have been removed.
