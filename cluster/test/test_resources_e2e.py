@@ -1,6 +1,8 @@
 """Failure paths that should never require a live Cloudflare account."""
 
 import runpy
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -56,6 +58,64 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "HTTP 200"):
             suite["expect_public"]("denied", "https://example.test", deny_access=True, expected=(403,))
         curl.assert_called_once()
+
+
+class RolloutTests(unittest.TestCase):
+    def probe(self, *samples):
+        # Drive the real probe with deterministic edge responses and time.
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / "samples").write_text("\n".join(samples) + "\n")
+            (work / "upgrade-finished").touch()
+            probe = Path(__file__).with_name("rollout-probe.sh")
+            return subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    """
+                    work=$2
+                    curl() {
+                        local status body
+                        read -r status body < "$work/samples" || return 1
+                        tail -n +2 "$work/samples" > "$work/remaining"
+                        mv "$work/remaining" "$work/samples"
+                        printf '%s' "$body" > "$work/probe-body"
+                        echo 'cf-ray: test' > "$work/probe-headers"
+                        printf '%s' "$status"
+                    }
+                    sleep() { SECONDS=$((SECONDS + 5)); }
+                    source "$1" https://example.test "$work"
+                    """,
+                    "bash",
+                    str(probe),
+                    str(work),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+
+    def test_rollout_records_transient_errors_and_recovers(self):
+        result = self.probe("500 error", "404 error", "200 module-v1", *["200 module-v2"] * 3)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("2 failed samples", result.stdout)
+        self.assertIn("observed interruption 10s", result.stdout)
+
+    def test_rollout_rejects_sustained_outage(self):
+        result = self.probe(*["500 error"] * 7, *["200 module-v2"] * 3)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("interruption budget", result.stderr)
+
+    def test_rollout_rejects_invalid_success(self):
+        result = self.probe("200 unexpected")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unexpected response", result.stderr)
+
+    def test_rollout_must_converge_to_new_version(self):
+        result = self.probe(*["200 module-v1"] * 25)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did not stabilize", result.stderr)
 
 
 if __name__ == "__main__":

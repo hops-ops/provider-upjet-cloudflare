@@ -30,7 +30,7 @@ Apply the `cloudflare-e2e` label to a same-repository PR to run the live Worker 
 
 The live test creates two Workers and sends a real HTTPS request through the caller to its target. It checks the initial response, changes the target's code, rolls back, then confirms the provider deletes both Workers from Cloudflare. The stock provider uses inline module uploads and a service binding by name. When the installed CRD supports `serviceRef`, the caller uses that reference. When the installed CRD supports `spec.artifact`, the suite publishes OCI bundles to private ECR and also checks multi-module upload, static asset updates, and deletion after removing the registry Secret.
 
-The Worker suite waits for a stable baseline, probes HTTP availability without retries during an update, restarts the Workers controller before rolling back, and verifies placement changes and removal through the Cloudflare API when the installed Script supports placement targets. The suite removes its kind cluster and run-specific ECR repositories. The Worker-only phase requires Workers Scripts Write.
+The Worker suite waits for a stable baseline and samples HTTP availability throughout an update. Since Script uses the immediate-deploy API, Cloudflare edge routing can return transient errors while propagating the deployment. Every failed sample is logged, and the test fails at 30 seconds of observed interruption, on unexpected successful content, or if the new version cannot stabilize. It also restarts the Workers controller before rolling back, and verifies placement changes and removal through the Cloudflare API when the installed Script supports placement targets. The suite removes its kind cluster and run-specific ECR repositories. The Worker-only phase requires Workers Scripts Write.
 
 ## Kubernetes fixtures
 
@@ -45,7 +45,7 @@ python3 cluster/test/render.py r2/bucket namespace=example account=0000000000000
 
 ## Expanded resource tests
 
-Apply the `cloudflare-resource-e2e` label to a PR in this repository to build and install the family, Workers, Zero Trust, Connectivity, R2, DNS, Cloudflare, and Account packages from the PR commit. The main workflow runs this suite before tagging. Each case uses a run-specific fixture in the existing kind cluster and verifies Cloudflare deletion. The suite continues to independent cases when another case fails.
+Apply the `cloudflare-resource-e2e` label to a PR in this repository to build and install the family, Workers, Zero Trust, Connectivity, R2, DNS, Cloudflare, and Account packages from the PR commit. The main workflow runs this suite before tagging. The public Worker lifecycle and expanded resource cases run in separate jobs with isolated kind clusters, packages and fixtures. Rerun the failed job to reuse its successful package builds. Both jobs must pass before tagging. The expanded suite continues to independent cases when one fails and verifies Cloudflare deletion.
 
 | Test | Live verification |
 | --- | --- |
@@ -86,7 +86,7 @@ Both live labels use the same token and receive its full permissions. Use a dedi
 
 The default AWS account is `034489662075` in `us-east-2`. The repository variables `AWS_ACCOUNT_ID` and `AWS_REGION` can select a different Hops test account or region. The `hops-github-actions` role must trust `repo:hops-ops/provider-upjet-cloudflare:environment:cloudflare-e2e`. The suite needs ECR authentication, repository create/delete, and image pull/push under `hops-e2e/provider-upjet-cloudflare/`.
 
-Use the `<run-id>-<run-attempt>` suffix from the workflow to find the ECR repositories and the matching Cloudflare Workers if the runner terminates before cleanup. The job reports failure if Crossplane leaves a Worker behind, even when fallback cleanup removes it.
+Use the `<run-id>-<run-attempt>` suffix for public Worker runs and `<run-id>-<run-attempt>-resources` for expanded runs to find ECR repositories and matching Cloudflare fixtures if the runner terminates before cleanup. The job reports failure if Crossplane leaves a Worker behind, even when fallback cleanup removes it.
 
 ### Recover an interrupted run
 

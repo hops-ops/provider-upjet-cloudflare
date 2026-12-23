@@ -8,10 +8,6 @@ run_worker_lifecycle=${RUN_WORKER_LIFECYCLE:-true}
 [[ "$run_worker_lifecycle" == true || "$run_worker_lifecycle" == false ]]
 run_resource_lifecycle=${RUN_RESOURCE_LIFECYCLE:-false}
 [[ "$run_resource_lifecycle" == true || "$run_resource_lifecycle" == false ]]
-if $run_resource_lifecycle && ! $run_worker_lifecycle; then
-    echo 'Resource lifecycle requires the live Worker lifecycle' >&2
-    exit 1
-fi
 groups=(config workers)
 if $run_resource_lifecycle; then
     groups+=(zero connectivity r2 dns cloudflare account)
@@ -26,8 +22,12 @@ package_name() {
 
 host="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 prefix="${PACKAGE_REGISTRY#"$host/"}"
-[[ "$prefix" =~ ^hops-e2e/provider-upjet-cloudflare/$GITHUB_RUN_ID-[1-9][0-9]*$ ]]
+[[ "$prefix" =~ ^hops-e2e/provider-upjet-cloudflare/$GITHUB_RUN_ID-[1-9][0-9]*(-resources)?$ ]]
 run="hops-cf-${prefix##*/}"
+artifact_suffix=""
+if [[ "$prefix" == *-resources ]]; then
+    artifact_suffix="-resources"
+fi
 target="$run-target"
 caller="$run-caller"
 
@@ -123,7 +123,7 @@ done
 aws ecr get-login-password | jq -Rs --arg host "$host"     '{auths: {($host): {auth: ("AWS:" + rtrimstr("\n") | @base64)}}}' > "$DOCKER_CONFIG/config.json"
 for group in "${groups[@]}"; do
     package=$(package_name "$group")
-    crossplane xpkg push -f "packages/xpkg-$group-amd64/$package-$VERSION.xpkg" \
+    crossplane xpkg push -f "packages/xpkg-$group-amd64$artifact_suffix/$package-$VERSION.xpkg" \
         "$PACKAGE_REGISTRY/$package:$VERSION"
 done
 
@@ -192,7 +192,7 @@ for group in "${groups[@]}"; do
     install_provider "$(package_name "$group")"
 done
 
-if [[ "$run_worker_lifecycle" == false ]]; then
+if ! $run_worker_lifecycle && ! $run_resource_lifecycle; then
     echo 'Verified both provider packages installed from private ECR.'
     exit 0
 fi
@@ -215,7 +215,7 @@ printf 'header = "Authorization: Bearer %s"\n' "$CLOUDFLARE_TEST_API_TOKEN" > "$
 unset CLOUDFLARE_TEST_API_TOKEN
 [[ "$(cloudflare_request GET '')" == 200 ]]
 jq -e '.success == true' "$work/cloudflare-response" >/dev/null
-if ! remote_absent "$target" || ! remote_absent "$caller"; then
+if $run_worker_lifecycle && { ! remote_absent "$target" || ! remote_absent "$caller"; }; then
     echo "Could not confirm both test Worker names are unused" >&2
     exit 1
 fi
@@ -224,6 +224,11 @@ kubectl create namespace "$run"
 create_registry_secret "$run"
 kubectl -n "$run" create secret generic cloudflare --from-file=credentials="$work/credentials.json"
 render provider-config "namespace=$run" | kubectl apply -f -
+
+if ! $run_worker_lifecycle; then
+    python3 "$(dirname "$0")/resources-e2e.py" "$run" "$work/credentials.json" "$account" "$subdomain"
+    exit 0
+fi
 
 scripts=scripts.workers.upjet-cloudflare.m.upbound.io
 endpoints=scriptsubdomains.workers.upjet-cloudflare.m.upbound.io
@@ -310,6 +315,7 @@ expect_http() {
 check_release() {
     local release=$1
     expect_http "$caller" /module "module-$release"
+    expect_http "$target" /module "module-$release"
     if $artifact_enabled; then
         expect_http "$target" /test.txt "asset-$release"
     fi
@@ -347,26 +353,9 @@ check_release() {
         echo 'Caller did not reach a stable baseline for the rollout probe' >&2
         exit 1
     fi
-    # Both versions are valid while the edge converges. Record an error if the
-    # stable URL fails during the change.
-    probe_upgrade() (
-        # The parent bounds reconciliation and stops this probe on failure.
-        while true; do
-            code=$(curl -sS --max-time 8 --dump-header "$work/probe-headers" \
-                --output "$work/probe-body" --write-out '%{http_code}' "$probe_url")
-            local_response=$(<"$work/probe-body")
-            if [[ "$code" != 200 || ( "$local_response" != module-v1 && "$local_response" != module-v2 ) ]]; then
-                echo "Worker rollout probe failed on $caller/module (HTTP $code)" >&2
-                grep -i '^cf-ray:' "$work/probe-headers" >&2 || true
-                return 1
-            fi
-            if [[ -f "$work/upgrade-finished" ]]; then
-                exit 0
-            fi
-            sleep 2
-        done
-    )
-    probe_upgrade &
+    # Both versions are valid while the edge converges. Sample continuously
+    # and require bounded recovery followed by stable v2 responses.
+    bash "$(dirname "$0")/rollout-probe.sh" "$probe_url" "$work" &
     probe_pid=$!
     apply_script "$target" v2
     check_release v2
