@@ -192,14 +192,12 @@ An existing literal `certificateId` remains supported without the mTLS
 sub-provider. The Workers controller must have permission to read
 Certificate resources when resolving references.
 
-**Upgrading existing namespaced Certificates:** the previous
-`certificates` PEM string is replaced by `certificatesSecretRef`; the
-chain is also removed from observed status. Before upgrading, preserve
-the existing PEM in a Secret and pause certificate reconciliation.
-After the new API schema is available, update the existing object's
-spec to reference that same PEM, then resume reconciliation. Keep its
-external identity and private key reference. Observe-only Certificates
-can omit the certificate Secret reference.
+**Compatibility** — Existing inline `forProvider.certificates` and
+`initProvider.certificates` values continue to work without migration.
+Inline users retain `status.atProvider.certificates`. To use a Secret,
+set `forProvider.certificatesSecretRef` and omit both inline fields.
+The provider keeps the referenced chain out of spec and status.
+Observe-only Certificates can omit both sources.
 
 **Rotation:** changing the certificate chain or private key can require
 replacement in the underlying Cloudflare resource. Upjet protects an

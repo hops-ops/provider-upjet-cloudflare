@@ -21,7 +21,6 @@ import (
 	addressNamespaced "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/address"
 	connectivityNamespaced "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/connectivity"
 	dnsNamespaced "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/dns"
-	mtlsNamespaced "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/mtls"
 	secretsstoreNamespaced "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/secretsstore"
 	streamNamespaced "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/stream"
 	workerAccessNamespaced "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/workeraccess"
@@ -99,7 +98,6 @@ func GetProviderNamespaced() *ujconfig.Provider {
 		streamNamespaced.Configure,
 		connectivityNamespaced.Configure,
 		workersNamespaced.Configure,
-		mtlsNamespaced.Configure,
 		workerAccessNamespaced.Configure,
 	} {
 		configure(pc)

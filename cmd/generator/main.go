@@ -8,6 +8,7 @@ import (
 	"github.com/crossplane/upjet/v2/pkg/pipeline"
 
 	"github.com/wildbitca/provider-upjet-cloudflare/config"
+	"github.com/wildbitca/provider-upjet-cloudflare/internal/mtlsgen"
 	"github.com/wildbitca/provider-upjet-cloudflare/internal/workerartifactgen"
 )
 
@@ -22,4 +23,7 @@ func main() {
 	}
 	workerartifactgen.Configure()
 	pipeline.Run(config.GetProvider(), config.GetProviderNamespaced(), absRootDir)
+	if err := mtlsgen.ExtendCertificate(absRootDir); err != nil {
+		panic(err)
+	}
 }
