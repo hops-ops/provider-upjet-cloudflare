@@ -90,12 +90,12 @@ def expect_public(
                 check=False,
                 timeout=15,
             )
-            if result.returncode:
-                last = f"curl exit {result.returncode} (HTTP {result.stdout.strip()})"
-                return False
-            status = int(result.stdout)
+            status = int(result.stdout.strip() or "0")
             if deny_access:
                 require(not 200 <= status < 300, f"Unauthenticated Worker request succeeded (HTTP {status})")
+            if result.returncode:
+                last = f"curl exit {result.returncode} (HTTP {status})"
+                return False
             content = output.read_bytes()
             headers_text = header_file.read_text(encoding="latin-1").strip().split("\n\n")[-1]
             response_headers = email.parser.Parser().parsestr(headers_text.split("\n", 1)[-1])
@@ -210,39 +210,50 @@ class Suite:
         def cleanup():
             if before_delete:
                 before_delete()
-            if isinstance(remote, str):
-                self.delete_and_verify(resource, remote)
+            path = remote
+            if callable(remote):
+                # Readiness failed. Capture any assigned ID before removing the MR.
+                try:
+                    path = remote(self.remote_id(resource))
+                    print(f"Recovery for {resource}: {path}", flush=True)
+                except (RuntimeError, subprocess.TimeoutExpired) as error:
+                    self.delete(resource)
+                    raise RuntimeError(f"Could not verify remote deletion of {resource}: no ID available") from error
+            if path:
+                self.delete_and_verify(resource, path)
             else:
                 self.delete(resource)
 
         self.cleanups.append((resource, cleanup))
+        # Leave a recovery trail in the job log even if the runner stops mid-case.
+        print(f"Applying {resource}", flush=True)
         self.apply(obj)
         if ready:
             self.ready(resource)
         if callable(remote):
             remote = remote(self.remote_id(resource))
+        if remote:
+            print(f"Recovery for {resource}: {remote}", flush=True)
         return resource
 
     def delete_and_verify(self, resource, path):
+        def deleted():
+            if "/cfd_tunnel/" in path:
+                return self.tunnel_deleted(path)
+            return self.missing(path, worker="/workers/scripts/" in path)
+
         try:
             self.delete(resource)
-            eventually(
-                f"remote deletion of {resource}",
-                lambda: self.missing(path, worker="/workers/scripts/" in path),
-            )
+            eventually(f"remote deletion of {resource}", deleted)
         except Exception:
-            # Only paths belonging to this run are registered for deletion.
             # The test still fails if fallback cleanup is needed.
-            if not self.missing(path, worker="/workers/scripts/" in path):
+            if not deleted():
                 self.api(
                     path.removesuffix("/settings"),
                     method="DELETE",
                     expected=(200, 202, 204, 404),
                 )
-                eventually(
-                    f"fallback deletion of {resource}",
-                    lambda: self.missing(path, worker="/workers/scripts/" in path),
-                )
+                eventually(f"fallback deletion of {resource}", deleted)
             raise
 
     def deployment(self, obj):
@@ -410,16 +421,10 @@ class Suite:
         eventually("private origin reachable inside kind", origin_reachable)
         self.apply(self.manifest("private/tunnel-secret", tunnel_secret=base64.b64encode(os.urandom(32)).decode()))
         self.cleanups.append(("tunnel-input", lambda: self.delete("secret/tunnel-input")))
-        tunnel = self.managed(self.manifest("private/tunnel"))
-        tunnel_id = self.remote_id(tunnel)
-        tunnel_path = f"{self.account_path}/cfd_tunnel/{tunnel_id}"
-        self.cleanups[-1] = (
-            tunnel,
-            lambda: (
-                self.delete(tunnel),
-                eventually("tunnel deletion", lambda: self.tunnel_deleted(tunnel_path)),
-            ),
+        tunnel = self.managed(
+            self.manifest("private/tunnel"), remote=lambda uid: f"{self.account_path}/cfd_tunnel/{uid}"
         )
+        tunnel_id = self.remote_id(tunnel)
         creds = self.connection("tunnel-credentials")
         require(
             creds.get("tunnel_id") == tunnel_id and json.loads(creds["credentials.json"])["TunnelID"] == tunnel_id,

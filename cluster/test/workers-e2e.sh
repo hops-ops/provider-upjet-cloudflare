@@ -206,7 +206,11 @@ subdomain="$CLOUDFLARE_TEST_WORKERS_SUBDOMAIN"
 [[ "$account" =~ ^[a-f0-9]{32}$ ]]
 [[ "$subdomain" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
 if [[ ! "${CLOUDFLARE_TEST_API_TOKEN:-}" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-    echo 'Configure CLOUDFLARE_TEST_API_TOKEN in the cloudflare-e2e environment' >&2
+    token_name=CLOUDFLARE_WORKER_TEST_API_TOKEN
+    if $run_resource_lifecycle; then
+        token_name=CLOUDFLARE_TEST_API_TOKEN
+    fi
+    echo "Configure $token_name in the cloudflare-e2e environment" >&2
     exit 1
 fi
 cloudflare_api="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts"
@@ -350,7 +354,8 @@ check_release() {
     # Both versions are valid while the edge converges. Record an error if the
     # stable URL fails during the change.
     probe_upgrade() (
-        for _ in {1..60}; do
+        # The parent bounds reconciliation and stops this probe on failure.
+        while true; do
             local_response=$(curl -fsS --max-time 8 "$probe_url")
             [[ "$local_response" == module-v1 || "$local_response" == module-v2 ]]
             if [[ -f "$work/upgrade-finished" ]]; then
@@ -358,8 +363,6 @@ check_release() {
             fi
             sleep 2
         done
-        echo 'Rollout did not finish within the availability probe window' >&2
-        return 1
     )
     probe_upgrade &
     probe_pid=$!
@@ -423,11 +426,11 @@ fi
 
 # Artifact deletion must work after the upload credentials have been removed.
 if $artifact_enabled; then
-    kubectl -n "$run" delete secret ecr-pull
+    kubectl -n "$run" delete secret ecr-pull || worker_result=1
 fi
-delete_managed_workers
-wait_remote_absent "$caller"
-wait_remote_absent "$target"
+delete_managed_workers || worker_result=1
+wait_remote_absent "$caller" || worker_result=1
+wait_remote_absent "$target" || worker_result=1
 
 if $run_resource_lifecycle; then
     resource_result=0

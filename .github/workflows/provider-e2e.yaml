@@ -57,7 +57,8 @@ jobs:
     timeout-minutes: 55
     concurrency:
       group: ${{ inputs.run-resource-lifecycle && 'cloudflare-resource-e2e' || format('cloudflare-worker-e2e-{0}-{1}', github.run_id, github.run_attempt) }}
-      cancel-in-progress: false
+      # Preserve queued main releases when more PRs arrive.
+      queue: max
     permissions:
       contents: read
       id-token: write
@@ -76,6 +77,8 @@ jobs:
         run: |
           python3 -m pip install --target "$RUNNER_TEMP/fixtures" PyYAML==6.0.3
           echo "PYTHONPATH=$RUNNER_TEMP/fixtures" >> "$GITHUB_ENV"
+      - name: Test lifecycle failure handling
+        run: python3 cluster/test/test_resources_e2e.py
       - name: Install Crossplane and kind
         run: |
           curl -fsSL --retry 3 https://releases.crossplane.io/stable/v2.1.3/bin/linux_amd64/crank -o "$RUNNER_TEMP/crossplane"
@@ -95,5 +98,5 @@ jobs:
           CLOUDFLARE_TEST_ZONE_ID: ${{ vars.CLOUDFLARE_TEST_ZONE_ID }}
           CLOUDFLARE_TEST_ACCOUNT_ID: ${{ vars.CLOUDFLARE_TEST_ACCOUNT_ID }}
           CLOUDFLARE_TEST_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_TEST_WORKERS_SUBDOMAIN }}
-          CLOUDFLARE_TEST_API_TOKEN: ${{ inputs.run-worker-lifecycle && secrets.CLOUDFLARE_TEST_API_TOKEN || '' }}
+          CLOUDFLARE_TEST_API_TOKEN: ${{ (inputs.run-resource-lifecycle && secrets.CLOUDFLARE_TEST_API_TOKEN) || (inputs.run-worker-lifecycle && !inputs.run-resource-lifecycle && secrets.CLOUDFLARE_WORKER_TEST_API_TOKEN) || '' }}
         run: ./cluster/test/workers-e2e.sh

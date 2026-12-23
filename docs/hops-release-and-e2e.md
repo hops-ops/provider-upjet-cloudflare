@@ -58,13 +58,13 @@ Apply the `cloudflare-resource-e2e` label to a PR in this repository to build an
 
 The private Worker test fails immediately on any unauthenticated HTTP 2xx response. A namespaced Crossplane Usage protects the Access application while the Script exists. Cleanup also checks Kubernetes and Cloudflare before removing Access because the fallback API delete bypasses Crossplane. If cleanup cannot confirm Worker deletion, verify that the Worker is gone before manually removing the retained Access application.
 
-The suite needs only a few temporary Workers, a small HTTP origin and connector in kind, a Standard R2 bucket and one KV namespace. Every data operation uses fixed small content. No external origin server or paid infrastructure is provisioned. The zone cases use unique first-level hostnames beginning with `e2e-` so Universal SSL can cover them. They check that the zone belongs to the test account and the hostname is unused. Existing zone phase entrypoint rulesets are left alone, and the corresponding case reports a skip. Extended runs are serialized to avoid contention over singleton rulesets.
+The suite needs only a few temporary Workers, a small HTTP origin and connector in kind, a Standard R2 bucket and one KV namespace. Every data operation uses fixed small content. No external origin server or paid infrastructure is provisioned. The zone cases use unique first-level hostnames beginning with `e2e-` so Universal SSL can cover them. They check that the zone belongs to the test account and the hostname is unused. Existing zone phase entrypoint rulesets are left alone, and the corresponding case reports a skip. Expanded runs queue together so that only one run uses the singleton rulesets at a time. A new PR run can queue behind a pending main release.
 
 ### Additional test configuration
 
 Set `CLOUDFLARE_TEST_ZONE_NAME` (or `CLOUDFLARE_TEST_ZONE_ID`) as an environment variable in `cloudflare-e2e` for a delegated, active test zone. The test reports skipped zone cases when neither variable is configured. Enable R2 and Zero Trust Free in the dedicated account before running cases that use them. Keep the fixtures within the account's included usage.
 
-Grant the test account token these permissions in addition to Workers Scripts Write:
+Grant the expanded suite’s `CLOUDFLARE_TEST_API_TOKEN` these permissions in addition to Workers Scripts Write:
 
 - Account Settings Read, Workers KV Storage Write, Workers R2 Storage Write.
 - Access: Apps and Policies Write, Access: Service Tokens Write, Cloudflare Tunnel Write (or Cloudflare One Connectors Write), Connectivity Directory Admin.
@@ -80,8 +80,17 @@ Use the same dedicated Cloudflare account as the [CloudflareWorker configuration
 | --- | --- | --- |
 | `CLOUDFLARE_TEST_ACCOUNT_ID` | Variable | Cloudflare test account ID |
 | `CLOUDFLARE_TEST_WORKERS_SUBDOMAIN` | Variable | The account label in `<label>.workers.dev` |
-| `CLOUDFLARE_TEST_API_TOKEN` | Secret | A token for that account with **Workers Scripts Write** |
+| `CLOUDFLARE_WORKER_TEST_API_TOKEN` | Secret | Dedicated Worker-only token with **Workers Scripts Write** only |
+| `CLOUDFLARE_TEST_API_TOKEN` | Secret | Expanded suite token with the additional permissions listed above |
+
+Configure the separate Worker-only secret before using the `cloudflare-e2e` label. A missing secret fails its suite. Neither suite falls back to the other token. Package-only checks receive neither credential.
 
 The default AWS account is `034489662075` in `us-east-2`. The repository variables `AWS_ACCOUNT_ID` and `AWS_REGION` can select a different Hops test account or region. The `hops-github-actions` role must trust `repo:hops-ops/provider-upjet-cloudflare:environment:cloudflare-e2e`. The suite needs ECR authentication, repository create/delete, and image pull/push under `hops-e2e/provider-upjet-cloudflare/`.
 
 Use the `<run-id>-<run-attempt>` suffix from the workflow to find the ECR repositories and the matching Cloudflare Workers if the runner terminates before cleanup. The job reports failure if Crossplane leaves a Worker behind, even when fallback cleanup removes it.
+
+### Recover an interrupted run
+
+Search the live job log for `Applying`, `Recovery for`, and `Verified remote deletion`. Match the resource name to the run ID and attempt. Recovery entries give the Cloudflare API paths for resources with known IDs. If a run stopped before ID capture, find the matching name or hostname in the test account and zone. Verify ownership before removing anything. For rulesets, check the run-specific name and rule hostname before deleting by ID. Never delete a phase entrypoint by phase alone.
+
+Check outstanding resources in reverse creation order. Disable the endpoint and confirm the private Worker is gone before removing its Access application and token. Remove the directory service and connector before the tunnel. A tunnel with a `deleted_at` timestamp is already deleted. For R2, remove the domains and probe object before the bucket. Check the original run even if a later attempt passed.
