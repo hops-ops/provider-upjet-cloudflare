@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
+	"testing"
 
 	"github.com/google/cel-go/cel"
 	apiextensions "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"sigs.k8s.io/yaml"
-	"strings"
-	"testing"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/feature"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
@@ -196,8 +196,9 @@ func TestMTLSCertificateAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var checks []cel.Program
-	for _, rule := range crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].XValidations {
+	rules := crd.Spec.Versions[0].Schema.OpenAPIV3Schema.Properties["spec"].XValidations
+	checks := make([]cel.Program, 0, len(rules))
+	for _, rule := range rules {
 		ast, issues := env.Compile(rule.Rule)
 		if issues.Err() != nil {
 			t.Fatal(issues.Err())

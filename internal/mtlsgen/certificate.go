@@ -14,7 +14,11 @@ import (
 // original inline API and add a second input only on namespaced Certificates.
 // Extend the generated types before controller-gen derives the CRD and deepcopy.
 func ExtendCertificate(root string) error {
-	dir := filepath.Join(root, "apis", "namespaced", "mtls", "v1alpha1")
+	dir, err := os.OpenRoot(filepath.Join(root, "apis", "namespaced", "mtls", "v1alpha1"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
 	const inline = "has(self.forProvider.certificates) || (has(self.initProvider) && has(self.initProvider.certificates))"
 	const ref = "has(self.forProvider.certificatesSecretRef)"
 	for _, file := range []struct {
@@ -45,8 +49,8 @@ func ExtendCertificate(root string) error {
     return li.LateInitialize(&tr.Spec.ForProvider, params)`},
 		}},
 	} {
-		path := filepath.Join(dir, "zz_certificate_"+file.name+".go")
-		src, err := os.ReadFile(path)
+		path := "zz_certificate_" + file.name + ".go"
+		src, err := dir.ReadFile(path)
 		if err != nil {
 			return err
 		}
@@ -61,7 +65,7 @@ func ExtendCertificate(root string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, out, 0644); err != nil {
+		if err := dir.WriteFile(path, out, 0600); err != nil {
 			return err
 		}
 	}
