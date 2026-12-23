@@ -46,7 +46,7 @@ jobs:
     with:
       version: ${{ needs.prepare.outputs.version }}
       registry: ${{ needs.prepare.outputs.registry }}
-      groups: '["config","workers","mtls"]'
+      groups: ${{ inputs.run-mtls-lifecycle && '["config","workers","mtls","dns"]' || '["config","workers","mtls"]' }}
       platforms: '["amd64"]'
 
   workers:
@@ -62,6 +62,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test disposable origin manifests and cleanup without credentials
+        run: bash cluster/test/check-ec2-origin.sh
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: xpkg-*
@@ -79,10 +81,39 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/hops-github-actions
           aws-region: ${{ env.AWS_REGION }}
+      - name: Scope the temporary origin controller session to this test
+        if: inputs.run-mtls-lifecycle && vars.MTLS_EC2_APPROVED_SHA != '' && vars.MTLS_EC2_APPROVED_SHA == github.event.pull_request.head.sha
+        id: origin
+        uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # v6.0.0
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/hops-github-actions
+          role-session-name: origin-${{ github.run_id }}-${{ github.run_attempt }}
+          aws-region: us-east-2
+          output-credentials: true
+          output-env-credentials: false
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[
+              {"Effect":"Allow","Action":"ec2:Describe*","Resource":"*","Condition":{"StringEquals":{"aws:RequestedRegion":"us-east-2"}}},
+              {"Effect":"Allow","Action":"ec2:RunInstances","Resource":"arn:aws:ec2:us-east-2:*:instance/*",
+               "Condition":{"StringEquals":{"ec2:InstanceType":"t3.micro","aws:RequestTag/TestRun":"hops-cf-${{ github.run_id }}-${{ github.run_attempt }}"}}},
+              {"Effect":"Allow","Action":"ec2:RunInstances","Resource":["arn:aws:ec2:us-east-2::image/*","arn:aws:ec2:us-east-2:*:volume/*","arn:aws:ec2:us-east-2:*:security-group/*","arn:aws:ec2:us-east-2:*:subnet/*","arn:aws:ec2:us-east-2:*:network-interface/*"]},
+              {"Effect":"Allow","Action":"ec2:CreateSecurityGroup","Resource":"arn:aws:ec2:us-east-2:*:vpc/*"},
+              {"Effect":"Allow","Action":"ec2:CreateSecurityGroup","Resource":"arn:aws:ec2:us-east-2:*:security-group/*",
+               "Condition":{"StringEquals":{"aws:RequestTag/TestRun":"hops-cf-${{ github.run_id }}-${{ github.run_attempt }}"}}},
+              {"Effect":"Allow","Action":"ec2:CreateTags","Resource":"arn:aws:ec2:us-east-2:*:*","Condition":{"StringEquals":{"ec2:CreateAction":["RunInstances","CreateSecurityGroup"]}}},
+              {"Effect":"Allow","Action":["ec2:AuthorizeSecurityGroupIngress","ec2:AuthorizeSecurityGroupEgress","ec2:RevokeSecurityGroupIngress","ec2:RevokeSecurityGroupEgress","ec2:DeleteSecurityGroup","ec2:TerminateInstances"],
+               "Resource":"*","Condition":{"StringEquals":{"ec2:ResourceTag/TestRun":"hops-cf-${{ github.run_id }}-${{ github.run_attempt }}","aws:RequestedRegion":"us-east-2"}}}
+            ]}
       - name: ${{ inputs.run-worker-lifecycle && 'Install packages and exercise Workers' || 'Install packages from ECR' }}
         env:
           PACKAGE_REGISTRY: ${{ needs.prepare.outputs.registry }}
           RUN_MTLS_LIFECYCLE: ${{ inputs.run-mtls-lifecycle }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MTLS_EC2_APPROVED_SHA: ${{ inputs.run-mtls-lifecycle && vars.MTLS_EC2_APPROVED_SHA || '' }}
+          CLOUDFLARE_TEST_ZONE_NAME: ${{ vars.CLOUDFLARE_TEST_ZONE_NAME }}
+          ORIGIN_ACCESS_KEY_ID: ${{ steps.origin.outputs.aws-access-key-id }}
+          ORIGIN_SECRET_ACCESS_KEY: ${{ steps.origin.outputs.aws-secret-access-key }}
+          ORIGIN_SESSION_TOKEN: ${{ steps.origin.outputs.aws-session-token }}
           MTLS_TEST_HOST: ${{ vars.CLOUDFLARE_TEST_MTLS_HOST }}
           RUN_WORKER_LIFECYCLE: ${{ inputs.run-worker-lifecycle }}
           CLOUDFLARE_TEST_ACCOUNT_ID: ${{ vars.CLOUDFLARE_TEST_ACCOUNT_ID }}

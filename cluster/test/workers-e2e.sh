@@ -9,10 +9,13 @@ run_worker_lifecycle=${RUN_WORKER_LIFECYCLE:-true}
 
 run_mtls_lifecycle=${RUN_MTLS_LIFECYCLE:-false}
 [[ "$run_mtls_lifecycle" == true || "$run_mtls_lifecycle" == false ]]
+# shellcheck source=cluster/test/ec2-origin.sh
+source ./cluster/test/ec2-origin.sh
+provision_origin=false
+manage_origin=false
 if $run_mtls_lifecycle; then
     [[ "$run_worker_lifecycle" == true ]]
-    : "${MTLS_TEST_HOST:?Set CLOUDFLARE_TEST_MTLS_HOST to the DNS-only test origin}"
-    [[ "$MTLS_TEST_HOST" =~ ^[a-z0-9][a-z0-9.-]+[.][a-z]+$ ]]
+    select_origin || { echo "Configure a test host or approve this exact head for temporary EC2" >&2; exit 1; }
 fi
 
 host="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
@@ -73,6 +76,9 @@ cleanup() {
     if $manage_mtls; then
         delete_mtls_resources || result=1
     fi
+    if $manage_origin; then
+        delete_origin || { echo "Check test resources for $run and $MTLS_TEST_HOST" >&2; result=1; }
+    fi
     if $manage_workers; then
         if (( result != 0 )); then
             kubectl get providers
@@ -105,7 +111,9 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-for package in provider-family-cloudflare provider-cloudflare-workers provider-cloudflare-mtls; do
+packages=(provider-family-cloudflare provider-cloudflare-workers provider-cloudflare-mtls)
+if $provision_origin; then packages+=(provider-cloudflare-dns); fi
+for package in "${packages[@]}"; do
     repo="$prefix/$package"
     aws ecr create-repository --repository-name "$repo" --image-tag-mutability IMMUTABLE >/dev/null
     repositories+=("$repo")
@@ -118,6 +126,11 @@ crossplane xpkg push -f "packages/xpkg-workers-amd64/provider-cloudflare-workers
 
 crossplane xpkg push -f "packages/xpkg-mtls-amd64/provider-cloudflare-mtls-$VERSION.xpkg" \
     "$PACKAGE_REGISTRY/provider-cloudflare-mtls:$VERSION"
+
+if $provision_origin; then
+    crossplane xpkg push -f "packages/xpkg-dns-amd64/provider-cloudflare-dns-$VERSION.xpkg" \
+        "$PACKAGE_REGISTRY/provider-cloudflare-dns:$VERSION"
+fi
 
 publish_bundle() (
     set -euo pipefail
@@ -372,7 +385,9 @@ apply_script "$target" v1
 check_release v1
 
 if $run_mtls_lifecycle; then
+    if $provision_origin; then create_origin; fi
     test_mtls_rotation
+    if $manage_origin; then delete_origin; fi
 else
     echo 'Live Cloudflare mTLS rotation was not requested.'
 fi
