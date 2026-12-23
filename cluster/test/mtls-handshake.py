@@ -1,59 +1,44 @@
-"""Exercise a fresh TLS connection per identity using only mounted test Secrets."""
+"""Check the same fingerprint endpoint used by the live Worker."""
 import hashlib
-import socket
+import http.client
+import os
 import ssl
-import threading
 from pathlib import Path
 
+root = Path(os.environ.get("TLS_DIR", "/tls"))
+host = os.environ.get("ORIGIN_HOST", "mtls-origin")
+port = int(os.environ.get("ORIGIN_PORT", "443"))
 
-def context_for(identity):
-    context = ssl.create_default_context(cafile="/tls/ca/ca.crt")
+
+def request(identity, method="GET", path="/peer-sha256?nonce=test"):
+    context = ssl.create_default_context(cafile=root / "ca/ca.crt")
     if identity:
-        context.load_cert_chain(f"/tls/{identity}/tls.crt", f"/tls/{identity}/tls.key")
-    return context
-
-
-def serve(listener):
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain("/tls/server/tls.crt", "/tls/server/tls.key")
-    context.load_verify_locations("/tls/ca/ca.crt")
-    context.verify_mode = ssl.CERT_REQUIRED
-    for _ in range(3):
-        conn, _ = listener.accept()
-        with conn:
-            conn.settimeout(10)
-            try:
-                with context.wrap_socket(conn, server_side=True) as peer:
-                    peer.sendall(hashlib.sha256(peer.getpeercert(binary_form=True)).digest())
-            except ssl.SSLError:
-                # The first connection deliberately omits a client certificate.
-                continue
-
-
-def request(identity):
-    with socket.create_connection(listener.getsockname(), timeout=10) as conn:
-        with context_for(identity).wrap_socket(conn, server_hostname="localhost") as tls:
-            return tls.makefile("rb").read(32)
-
-
-with socket.socket() as listener:
-    listener.bind(("127.0.0.1", 0))
-    listener.listen()
-    listener.settimeout(15)
-    server = threading.Thread(target=serve, args=(listener,), daemon=True)
-    server.start()
+        context.load_cert_chain(root / identity / "tls.crt", root / identity / "tls.key")
+    client = http.client.HTTPSConnection(host, port, context=context, timeout=10)
     try:
-        request(None)
-    except ssl.SSLError:
-        pass
-    else:
-        raise RuntimeError("anonymous handshake succeeded")
+        client.request(method, path, headers={"X-Client-Cert": "ignored"})
+        response = client.getresponse()
+        return response.status, response.read(), response.getheader("Cache-Control")
+    finally:
+        client.close()
 
-    for name in ("g1", "g2"):
-        pem = Path(f"/tls/{name}/tls.crt").read_text()
-        leaf = pem.split("-----END CERTIFICATE-----", 1)[0] + "-----END CERTIFICATE-----"
-        expected = hashlib.sha256(ssl.PEM_cert_to_DER_cert(leaf)).digest()
-        if request(name) != expected:
-            raise RuntimeError(f"unexpected peer identity for {name}")
-    server.join(15)
-    print("Rejected anonymous client and verified both client identities")
+
+try:
+    request(None)
+except ssl.SSLCertVerificationError:
+    raise
+except ssl.SSLError:
+    pass
+else:
+    raise RuntimeError("anonymous handshake succeeded")
+
+for name in ("g1", "g2"):
+    pem = (root / name / "tls.crt").read_text()
+    leaf = pem.split("-----END CERTIFICATE-----", 1)[0] + "-----END CERTIFICATE-----"
+    expected = hashlib.sha256(ssl.PEM_cert_to_DER_cert(leaf)).hexdigest().encode()
+    if request(name) != (200, expected, "no-store"):
+        raise RuntimeError(f"unexpected peer identity for {name}")
+
+if request("g1", method="POST")[0] != 404 or request("g2", path="/")[0] != 404:
+    raise RuntimeError("origin accepted an unexpected method or path")
+print("Rejected anonymous client and verified both client identities")

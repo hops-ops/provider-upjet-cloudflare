@@ -38,9 +38,11 @@ The suite removes its kind cluster and run-specific ECR repositories. Access pol
 Every same-repository PR installs cert-manager in kind. A disposable CA signs
 a server certificate and two distinct client certificates. The suite tests
 inline and Secret-backed inputs against the installed CRD using server-side
-dry runs and checks that mixed inputs fail admission. A loopback TLS server
-inside a Pod rejects an anonymous client and verifies both leaf fingerprints.
-The Pod mounts only the test leaf Secrets and public CA certificate.
+dry runs and checks that mixed inputs fail admission. The suite installs the
+[origin chart](../cluster/test/mtls-origin) as a private ClusterIP Service.
+A client Pod checks anonymous rejection, both leaf fingerprints, cache
+headers, and rejection of other paths and methods. The server mounts only its
+own TLS key pair. The client mounts both client key pairs and the public CA.
 
 To exercise Cloudflare, apply both `cloudflare-e2e` and `cloudflare-resource-e2e`
 on a same-repository PR. This requires **SSL and Certificates Edit** in
@@ -51,6 +53,28 @@ certificate, require proof of the corresponding private key and return the
 lowercase SHA-256 hex digest of the presented DER leaf on `GET /peer-sha256`.
 It must accommodate a new ephemeral issuer per run. Use an isolated test
 endpoint that grants no access based on these certificates.
+
+The same chart can supply this endpoint for a short test window on an
+isolated AWS test cluster. Its public mode requires an AWS Load Balancer
+Controller, ExternalDNS with Cloudflare access, and a cert-manager
+ClusterIssuer for publicly trusted certificates using DNS-01. In that
+cluster's GitOps release, use a dedicated namespace and values like these.
+
+```yaml
+public:
+  enabled: true
+  hostname: mtls-test.example.invalid
+  clusterIssuer: public-dns01
+```
+
+Use a unique test hostname in the managed zone. Confirm DNS resolves
+directly to the TCP load balancer, verify server certificate readiness,
+then point the workflow variable at that hostname. The TLS server requires
+proof of key possession from any client issuer. It returns only the peer
+fingerprint. The test checks this against its own expected identity. Never
+use this endpoint for authorization or put an application behind it.
+Remove the public release after the run and confirm the DNS record, load
+balancer and test namespace are gone. CI never enables public mode itself.
 
 The extra Worker calls only that fixed destination. The test checks the
 inline generation, switches `certificateIdRef` to a Secret-backed generation
