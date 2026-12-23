@@ -3,6 +3,10 @@ name: Cloudflare provider e2e
 on:
   workflow_call:
     inputs:
+      run-mtls-lifecycle:
+        description: Require a live Worker handshake against the dedicated test origin
+        type: boolean
+        default: false
       run-worker-lifecycle:
         description: Exercise the deployed provider against the Cloudflare test account
         required: true
@@ -42,7 +46,7 @@ jobs:
     with:
       version: ${{ needs.prepare.outputs.version }}
       registry: ${{ needs.prepare.outputs.registry }}
-      groups: '["config","workers"]'
+      groups: '["config","workers","mtls"]'
       platforms: '["amd64"]'
 
   workers:
@@ -78,6 +82,8 @@ jobs:
       - name: ${{ inputs.run-worker-lifecycle && 'Install packages and exercise Workers' || 'Install packages from ECR' }}
         env:
           PACKAGE_REGISTRY: ${{ needs.prepare.outputs.registry }}
+          RUN_MTLS_LIFECYCLE: ${{ inputs.run-mtls-lifecycle }}
+          MTLS_TEST_HOST: ${{ vars.CLOUDFLARE_TEST_MTLS_HOST }}
           RUN_WORKER_LIFECYCLE: ${{ inputs.run-worker-lifecycle }}
           CLOUDFLARE_TEST_ACCOUNT_ID: ${{ vars.CLOUDFLARE_TEST_ACCOUNT_ID }}
           CLOUDFLARE_TEST_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_TEST_WORKERS_SUBDOMAIN }}

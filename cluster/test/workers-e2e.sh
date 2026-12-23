@@ -7,6 +7,14 @@ set -euo pipefail
 run_worker_lifecycle=${RUN_WORKER_LIFECYCLE:-true}
 [[ "$run_worker_lifecycle" == true || "$run_worker_lifecycle" == false ]]
 
+run_mtls_lifecycle=${RUN_MTLS_LIFECYCLE:-false}
+[[ "$run_mtls_lifecycle" == true || "$run_mtls_lifecycle" == false ]]
+if $run_mtls_lifecycle; then
+    [[ "$run_worker_lifecycle" == true ]]
+    : "${MTLS_TEST_HOST:?Set CLOUDFLARE_TEST_MTLS_HOST to the DNS-only test origin}"
+    [[ "$MTLS_TEST_HOST" =~ ^[a-z0-9][a-z0-9.-]+[.][a-z]+$ ]]
+fi
+
 host="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 prefix="${PACKAGE_REGISTRY#"$host/"}"
 [[ "$prefix" =~ ^hops-e2e/provider-upjet-cloudflare/$GITHUB_RUN_ID-[1-9][0-9]*$ ]]
@@ -21,6 +29,9 @@ mkdir -p "$DOCKER_CONFIG"
 repositories=()
 cluster_created=false
 manage_workers=false
+manage_mtls=false
+# shellcheck source=cluster/test/mtls-e2e.sh
+source ./cluster/test/mtls-e2e.sh
 
 cloudflare_request() {
     local method=$1 path=$2
@@ -59,6 +70,9 @@ cleanup() {
     local result=$? name repo code
     trap - EXIT
     set +e
+    if $manage_mtls; then
+        delete_mtls_resources || result=1
+    fi
     if $manage_workers; then
         if (( result != 0 )); then
             kubectl get providers
@@ -91,7 +105,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-for package in provider-family-cloudflare provider-cloudflare-workers; do
+for package in provider-family-cloudflare provider-cloudflare-workers provider-cloudflare-mtls; do
     repo="$prefix/$package"
     aws ecr create-repository --repository-name "$repo" --image-tag-mutability IMMUTABLE >/dev/null
     repositories+=("$repo")
@@ -101,6 +115,9 @@ crossplane xpkg push -f "packages/xpkg-config-amd64/provider-family-cloudflare-$
     "$PACKAGE_REGISTRY/provider-family-cloudflare:$VERSION"
 crossplane xpkg push -f "packages/xpkg-workers-amd64/provider-cloudflare-workers-$VERSION.xpkg" \
     "$PACKAGE_REGISTRY/provider-cloudflare-workers:$VERSION"
+
+crossplane xpkg push -f "packages/xpkg-mtls-amd64/provider-cloudflare-mtls-$VERSION.xpkg" \
+    "$PACKAGE_REGISTRY/provider-cloudflare-mtls:$VERSION"
 
 publish_bundle() (
     set -euo pipefail
@@ -170,9 +187,12 @@ YAML
 create_registry_secret crossplane-system
 install_provider provider-family-cloudflare
 install_provider provider-cloudflare-workers
+install_provider provider-cloudflare-mtls
+kubectl create namespace "$run"
+prepare_mtls
 
 if [[ "$run_worker_lifecycle" == false ]]; then
-    echo 'Verified both provider packages installed from private ECR.'
+    echo 'Verified family, Workers and mTLS packages plus local certificate issuance.'
     exit 0
 fi
 
@@ -199,7 +219,6 @@ if ! remote_absent "$target" || ! remote_absent "$caller"; then
     exit 1
 fi
 
-kubectl create namespace "$run"
 create_registry_secret "$run"
 kubectl -n "$run" create secret generic cloudflare --from-file=credentials="$work/credentials.json"
 kubectl apply -f - <<YAML
@@ -351,6 +370,12 @@ check_release v2
 
 apply_script "$target" v1
 check_release v1
+
+if $run_mtls_lifecycle; then
+    test_mtls_rotation
+else
+    echo 'Live Cloudflare mTLS rotation was not requested.'
+fi
 
 # Artifact deletion must work after the upload credentials have been removed.
 if $artifact_enabled; then
