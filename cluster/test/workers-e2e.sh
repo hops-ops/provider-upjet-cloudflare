@@ -206,11 +206,7 @@ subdomain="$CLOUDFLARE_TEST_WORKERS_SUBDOMAIN"
 [[ "$account" =~ ^[a-f0-9]{32}$ ]]
 [[ "$subdomain" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
 if [[ ! "${CLOUDFLARE_TEST_API_TOKEN:-}" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-    token_name=CLOUDFLARE_WORKER_TEST_API_TOKEN
-    if $run_resource_lifecycle; then
-        token_name=CLOUDFLARE_TEST_API_TOKEN
-    fi
-    echo "Configure $token_name in the cloudflare-e2e environment" >&2
+    echo 'Configure CLOUDFLARE_TEST_API_TOKEN in the cloudflare-e2e environment' >&2
     exit 1
 fi
 cloudflare_api="https://api.cloudflare.com/client/v4/accounts/$account/workers/scripts"
@@ -356,8 +352,14 @@ check_release() {
     probe_upgrade() (
         # The parent bounds reconciliation and stops this probe on failure.
         while true; do
-            local_response=$(curl -fsS --max-time 8 "$probe_url")
-            [[ "$local_response" == module-v1 || "$local_response" == module-v2 ]]
+            code=$(curl -sS --max-time 8 --dump-header "$work/probe-headers" \
+                --output "$work/probe-body" --write-out '%{http_code}' "$probe_url")
+            local_response=$(<"$work/probe-body")
+            if [[ "$code" != 200 || ( "$local_response" != module-v1 && "$local_response" != module-v2 ) ]]; then
+                echo "Worker rollout probe failed on $caller/module (HTTP $code)" >&2
+                grep -i '^cf-ray:' "$work/probe-headers" >&2 || true
+                return 1
+            fi
             if [[ -f "$work/upgrade-finished" ]]; then
                 exit 0
             fi

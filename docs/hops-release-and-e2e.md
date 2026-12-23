@@ -64,7 +64,7 @@ The suite needs only a few temporary Workers, a small HTTP origin and connector 
 
 Set `CLOUDFLARE_TEST_ZONE_NAME` (or `CLOUDFLARE_TEST_ZONE_ID`) as an environment variable in `cloudflare-e2e` for a delegated, active test zone. The test reports skipped zone cases when neither variable is configured. Enable R2 and Zero Trust Free in the dedicated account before running cases that use them. Keep the fixtures within the account's included usage.
 
-Grant the expanded suite’s `CLOUDFLARE_TEST_API_TOKEN` these permissions in addition to Workers Scripts Write:
+For expanded runs, grant `CLOUDFLARE_TEST_API_TOKEN` these permissions in addition to Workers Scripts Write:
 
 - Account Settings Read, Workers KV Storage Write, Workers R2 Storage Write.
 - Access: Apps and Policies Write, Access: Service Tokens Write, Cloudflare Tunnel Write (or Cloudflare One Connectors Write), Connectivity Directory Admin.
@@ -80,10 +80,9 @@ Use the same dedicated Cloudflare account as the [CloudflareWorker configuration
 | --- | --- | --- |
 | `CLOUDFLARE_TEST_ACCOUNT_ID` | Variable | Cloudflare test account ID |
 | `CLOUDFLARE_TEST_WORKERS_SUBDOMAIN` | Variable | The account label in `<label>.workers.dev` |
-| `CLOUDFLARE_WORKER_TEST_API_TOKEN` | Secret | Dedicated Worker-only token with **Workers Scripts Write** only |
-| `CLOUDFLARE_TEST_API_TOKEN` | Secret | Expanded suite token with the additional permissions listed above |
+| `CLOUDFLARE_TEST_API_TOKEN` | Secret | Shared live test token with Workers Scripts Write and the additional permissions above for expanded tests |
 
-Configure the separate Worker-only secret before using the `cloudflare-e2e` label. A missing secret fails its suite. Neither suite falls back to the other token. Package-only checks receive neither credential.
+Both live labels use the same token and receive its full permissions. Use a dedicated test account and zone. Package-only checks receive no Cloudflare token.
 
 The default AWS account is `034489662075` in `us-east-2`. The repository variables `AWS_ACCOUNT_ID` and `AWS_REGION` can select a different Hops test account or region. The `hops-github-actions` role must trust `repo:hops-ops/provider-upjet-cloudflare:environment:cloudflare-e2e`. The suite needs ECR authentication, repository create/delete, and image pull/push under `hops-e2e/provider-upjet-cloudflare/`.
 
