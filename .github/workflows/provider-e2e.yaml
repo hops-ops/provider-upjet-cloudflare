@@ -31,6 +31,7 @@ jobs:
       id-token: write
     outputs:
       registry: ${{ steps.settings.outputs.registry }}
+      run-name: ${{ steps.settings.outputs.run-name }}
       version: ${{ env.VERSION }}
     steps:
       - uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # v6.0.0
@@ -42,7 +43,9 @@ jobs:
         env:
           SUITE_SUFFIX: ${{ inputs.run-resource-lifecycle && '-resources' || '' }}
         run: |
-          echo "registry=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/hops-e2e/provider-upjet-cloudflare/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT$SUITE_SUFFIX" >> "$GITHUB_OUTPUT"
+          suffix="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT$SUITE_SUFFIX"
+          echo "registry=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/hops-e2e/provider-upjet-cloudflare/$suffix" >> "$GITHUB_OUTPUT"
+          echo "run-name=hops-cf-$suffix" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
@@ -73,8 +76,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test disposable origin manifests and cleanup without credentials
-        run: bash cluster/test/check-ec2-origin.sh
+      - name: Test origin manifests and mTLS cleanup without credentials
+        run: |
+          bash cluster/test/check-ec2-origin.sh
+          bash cluster/test/check-mtls-cleanup.sh
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: ${{ inputs.run-resource-lifecycle && 'xpkg-*-amd64-resources' || 'xpkg-*-amd64' }}
@@ -112,14 +117,16 @@ jobs:
             {"Version":"2012-10-17","Statement":[
               {"Effect":"Allow","Action":"ec2:Describe*","Resource":"*","Condition":{"StringEquals":{"aws:RequestedRegion":"us-east-2"}}},
               {"Effect":"Allow","Action":"ec2:RunInstances","Resource":"arn:aws:ec2:us-east-2:*:instance/*",
-               "Condition":{"StringEquals":{"ec2:InstanceType":"t3.micro","aws:RequestTag/TestRun":"hops-cf-${{ github.run_id }}-${{ github.run_attempt }}"}}},
+               "Condition":{"StringEquals":{"ec2:InstanceType":"t3.micro","aws:RequestTag/TestRun":"${{ needs.prepare.outputs.run-name }}"}}},
               {"Effect":"Allow","Action":"ec2:RunInstances","Resource":["arn:aws:ec2:us-east-2::image/*","arn:aws:ec2:us-east-2:*:volume/*","arn:aws:ec2:us-east-2:*:security-group/*","arn:aws:ec2:us-east-2:*:subnet/*","arn:aws:ec2:us-east-2:*:network-interface/*"]},
               {"Effect":"Allow","Action":"ec2:CreateSecurityGroup","Resource":"arn:aws:ec2:us-east-2:*:vpc/*"},
               {"Effect":"Allow","Action":"ec2:CreateSecurityGroup","Resource":"arn:aws:ec2:us-east-2:*:security-group/*",
-               "Condition":{"StringEquals":{"aws:RequestTag/TestRun":"hops-cf-${{ github.run_id }}-${{ github.run_attempt }}"}}},
+               "Condition":{"StringEquals":{"aws:RequestTag/TestRun":"${{ needs.prepare.outputs.run-name }}"}}},
               {"Effect":"Allow","Action":"ec2:CreateTags","Resource":"arn:aws:ec2:us-east-2:*:*","Condition":{"StringEquals":{"ec2:CreateAction":["RunInstances","CreateSecurityGroup"]}}},
               {"Effect":"Allow","Action":["ec2:AuthorizeSecurityGroupIngress","ec2:AuthorizeSecurityGroupEgress","ec2:RevokeSecurityGroupIngress","ec2:RevokeSecurityGroupEgress","ec2:DeleteSecurityGroup","ec2:TerminateInstances"],
-               "Resource":"*","Condition":{"StringEquals":{"ec2:ResourceTag/TestRun":"hops-cf-${{ github.run_id }}-${{ github.run_attempt }}","aws:RequestedRegion":"us-east-2"}}}
+               "Resource":"*","Condition":{"StringEquals":{"ec2:ResourceTag/TestRun":"${{ needs.prepare.outputs.run-name }}","aws:RequestedRegion":"us-east-2"}}},
+              {"Effect":"Allow","Action":"ec2:ModifyInstanceAttribute","Resource":"arn:aws:ec2:us-east-2:${{ env.AWS_ACCOUNT_ID }}:instance/*",
+               "Condition":{"StringEquals":{"ec2:ResourceTag/TestRun":"${{ needs.prepare.outputs.run-name }}","ec2:Attribute":"instanceInitiatedShutdownBehavior","aws:RequestedRegion":"us-east-2"}}}
             ]}
       - name: ${{ inputs.run-resource-lifecycle && 'Install packages and exercise Cloudflare resources' || (inputs.run-worker-lifecycle && 'Install packages and exercise Workers' || 'Install packages from ECR') }}
         env:

@@ -61,4 +61,9 @@ if delete_origin 2>/dev/null; then exit 1; fi
 records='[]'
 delete_origin
 [[ "$(cat "$work/deletes")" == "$(printf '%s\n' "$dns_record" ttl-60 "$ec2_instance" "$ec2_rule" "$ec2_group")" ]]
+: > "$work/deletes"
+published_origin=false
+origin_records() { echo 'unexpected DNS call' >> "$work/deletes"; return 1; }
+delete_origin
+[[ "$(cat "$work/deletes")" == "$(printf '%s\n' "$ec2_instance" "$ec2_rule" "$ec2_group")" ]]
 echo 'Origin opt-in, manifests and cleanup order passed'

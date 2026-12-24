@@ -83,6 +83,18 @@ wait_remote_absent() {
     return 1
 }
 
+# Used by the EXIT trap and its mTLS recovery path.
+# shellcheck disable=SC2329
+delete_remote_worker() {
+    local name=$1 code
+    if remote_absent "$name"; then return 0; fi
+    code=$(cloudflare_request DELETE "$name") || return 1
+    if [[ "$code" != 200 && "$code" != 202 && "$code" != 204 && "$code" != 404 ]]; then
+        echo "Fallback deletion of $name returned HTTP $code" >&2
+    fi
+    wait_remote_absent "$name"
+}
+
 delete_managed_workers() {
     # Disable the test endpoints before deleting the callers and their target.
     kubectl -n "$run" delete "$endpoints" "$caller" "$target" --ignore-not-found --timeout=2m &&
@@ -93,18 +105,19 @@ delete_managed_workers() {
 # Invoked by the parent shell EXIT trap.
 # shellcheck disable=SC2329
 cleanup() {
-    local result=$? name repo code
+    local result=$? name repo recover_mtls=false
     trap - EXIT
     set +e
     if [[ -n "${worker_test_pid:-}" ]]; then
         kill "$worker_test_pid" 2>/dev/null
         wait "$worker_test_pid" 2>/dev/null
     fi
-    if $manage_mtls; then
-        delete_mtls_resources || result=1
+    if $manage_mtls && ! delete_mtls_resources; then
+        result=1
+        recover_mtls=true
     fi
     if $manage_origin; then
-        delete_origin || { echo "Check test resources for $run and $MTLS_TEST_HOST" >&2; result=1; }
+        delete_origin || { echo "Recover test DNS $MTLS_TEST_HOST in zone $zone_id before releasing the AWS origin tagged TestRun=$run" >&2; result=1; }
     fi
     if $manage_workers; then
         if (( result != 0 )); then
@@ -117,16 +130,18 @@ cleanup() {
                 # The suite still fails if Crossplane leaves an orphan. Restrict
                 # fallback cleanup to names confirmed absent before testing.
                 result=1
-                code=$(cloudflare_request DELETE "$name")
-                if [[ "$code" != 200 && "$code" != 202 && "$code" != 204 && "$code" != 404 ]]; then
-                    echo "Fallback deletion returned HTTP $code for $name" >&2
-                fi
-                wait_remote_absent "$name"
+                delete_remote_worker "$name"
             fi
         done
     fi
-    if $cluster_created; then
-        kind delete cluster --name "$run" || result=1
+    if $cluster_created && kind delete cluster --name "$run"; then
+        cluster_created=false
+    fi
+    if $cluster_created; then result=1; fi
+    if $recover_mtls; then
+        if $cluster_created || ! recover_remote_mtls; then
+            report_mtls_recovery
+        fi
     fi
     for repo in "${repositories[@]}"; do
         aws ecr delete-repository --repository-name "$repo" --force >/dev/null || result=1

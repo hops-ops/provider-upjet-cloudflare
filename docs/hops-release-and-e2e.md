@@ -84,8 +84,8 @@ A client Pod checks anonymous rejection, both leaf fingerprints, cache
 headers, and rejection of other paths and methods. The server mounts only its
 own TLS key pair. The client mounts both client key pairs and the public CA.
 
-To exercise Cloudflare, apply both `cloudflare-e2e` and `cloudflare-resource-e2e`
-on a same-repository PR. This requires **SSL and Certificates Edit** in
+To exercise Cloudflare mTLS, apply `cloudflare-mtls-e2e` to a same-repository PR.
+It includes the ordinary live Worker test. This requires **SSL and Certificates Edit** in
 addition to Workers permissions. Set the `cloudflare-e2e` environment variable
 `CLOUDFLARE_TEST_MTLS_HOST` to a dedicated, DNS-only HTTPS hostname with
 a publicly trusted server certificate. The origin must request a client
@@ -113,19 +113,24 @@ then point the workflow variable at that hostname. The TLS server requires
 proof of key possession from any client issuer. It returns only the peer
 fingerprint. The test checks this against its own expected identity. Never
 use this endpoint for authorization or put an application behind it.
-Remove the public release after the run and confirm the DNS record, load
-balancer and test namespace are gone. CI never enables public mode itself.
+Withdraw the DNS record and confirm it is gone before removing the release,
+load balancer and test namespace. With ExternalDNS set to `upsert-only`,
+remove the record and its ownership entry explicitly after disabling its
+source. CI never enables public mode itself.
 
 The extra Worker calls only that fixed destination. The test checks the
 inline generation, switches `certificateIdRef` to a Secret-backed generation
 with `resolve: Always`, checks the second fingerprint, retires the first
 certificate and checks the second fingerprint again. Cleanup deletes the
 Worker before its active certificate and checks Cloudflare for deletion.
-After an interrupted run, look for `hops-cf-<run-id>-<run-attempt>-mtls`
-and the corresponding `-g1` and `-g2` certificates.
+When managed cleanup fails, CI removes kind, retries Worker deletion through
+the Cloudflare API, then deletes certificates whose captured IDs and names
+match the run. The job still fails. If recovery is incomplete, the log lists
+the Worker and certificate names and any captured certificate IDs. Confirm
+the Worker is absent before removing its certificates.
 
 The ordinary Worker suite and main release run include the kind test.
-The live mTLS check requires both PR labels and fails if its host is missing.
+The live mTLS check fails if its dedicated label is present and its origin is missing.
 
 ### Configure the live test
 
@@ -137,7 +142,7 @@ Use the same dedicated Cloudflare account as the [CloudflareWorker configuration
 | `CLOUDFLARE_TEST_WORKERS_SUBDOMAIN` | Variable | The account label in `<label>.workers.dev` |
 | `CLOUDFLARE_TEST_API_TOKEN` | Secret | Shared live test token with Workers Scripts Write and the additional permissions above for expanded tests |
 
-Both live labels use the same token and receive its full permissions. Use a dedicated test account and zone. Package-only checks receive no Cloudflare token.
+All live suites use the same token and receive its full permissions. Use a dedicated test account and zone. Package-only checks receive no Cloudflare token.
 
 The default AWS account is `034489662075` in `us-east-2`. The repository variables `AWS_ACCOUNT_ID` and `AWS_REGION` can select a different Hops test account or region. The `hops-github-actions` role must trust `repo:hops-ops/provider-upjet-cloudflare:environment:cloudflare-e2e`. The suite needs ECR authentication, repository create/delete, and image pull/push under `hops-e2e/provider-upjet-cloudflare/`.
 
@@ -177,8 +182,8 @@ counts against CA issuance limits. Use a dedicated test zone.
    there alongside the Worker and certificate permissions above.
 3. Only after approval, set the `cloudflare-e2e` environment variable
    `MTLS_EC2_APPROVED_SHA` to the full lowercase PR head SHA and apply
-   both live test labels. A stale SHA fails closed. The SHA is reusable by
-   subsequent runs of that head, so clear it and remove the labels after
+   `cloudflare-mtls-e2e`. A stale SHA fails closed. The SHA is reusable by
+   subsequent runs of that head, so clear it and remove the label after
    the run. A normal PR build or main release cannot activate this path.
 
 The job installs the branch DNS package and Crossplane AWS EC2 provider
@@ -190,18 +195,20 @@ again after the first certificate is retired.
 
 #### Cleanup and interruptions
 
-The job removes the Worker and client certificates, deletes the DNS record
-through Crossplane and verifies absence through the Cloudflare API before
-requesting instance termination. It then deletes the firewall rules and
-group and checks AWS by run tag. On failure, inspect the job and preserve
-the run ID and attempt. If the runner disappears, the guest schedules a
-shutdown after 55 minutes with instance-initiated termination configured.
-That fallback depends on user data starting. It cannot clean DNS or the
-security group. A hard cancellation can leave billable resources or a
-dangling record.
+The job removes the Worker and client certificates. If it attempted DNS
+publication, it deletes the record through Crossplane, verifies absence
+through the Cloudflare API, and waits one TTL before requesting instance
+termination. It then deletes the firewall rules and group and checks AWS
+by run tag. If cleanup fails, use the DNS name, zone and AWS tag printed
+before provisioning to recover the resources, starting with DNS.
 
-Check `mtls-<run-id>-<attempt>.<test-zone>` and the AWS `TestRun` tag
-`hops-cf-<run-id>-<attempt>`. Check volumes, the two certificate names
-and the test Workers as well. Recover any leftovers through the approved
-Crossplane cleanup process, starting with DNS. A rerun uses a fresh suffix
-and does not clean the previous attempt.
+The guest schedules shutdown after 55 minutes to bound instance cost.
+It depends on user data starting and can release the address while a stale
+DNS record still points to it. After a runner interruption, check DNS,
+the instance, volumes, security group, two certificates and test Workers.
+
+The hostname `mtls-<run-id>-<attempt>.<test-zone>` uses the current attempt.
+On a failed-job rerun, GitHub can reuse the registry from the successful
+prepare job, so the AWS `TestRun` tag and Worker and certificate names
+can use an earlier attempt. Use the exact hostname and tag logged by the
+failed job. Reruns leave recovery of earlier attempts to the operator.

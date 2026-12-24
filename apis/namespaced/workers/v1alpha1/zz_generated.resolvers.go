@@ -84,6 +84,10 @@ func (mg *Script) ResolveReferences(ctx context.Context, c client.Reader) error 
 		if err != nil {
 			return errors.Wrap(err, "mg.Spec.ForProvider.Bindings[i3].CertificateID")
 		}
+		// Optional resolution can return no value while the Certificate is unavailable.
+		if rsp.ResolvedValue == "" {
+			continue
+		}
 		mg.Spec.ForProvider.Bindings[i3].CertificateID = reference.ToPtrValue(rsp.ResolvedValue)
 		mg.Spec.ForProvider.Bindings[i3].CertificateIDRef = rsp.ResolvedReference
 
@@ -157,6 +161,10 @@ func (mg *Script) ResolveReferences(ctx context.Context, c client.Reader) error 
 		})
 		if err != nil {
 			return errors.Wrap(err, "mg.Spec.InitProvider.Bindings[i3].CertificateID")
+		}
+		// Optional resolution can return no value while the Certificate is unavailable.
+		if rsp.ResolvedValue == "" {
+			continue
 		}
 		mg.Spec.InitProvider.Bindings[i3].CertificateID = reference.ToPtrValue(rsp.ResolvedValue)
 		mg.Spec.InitProvider.Bindings[i3].CertificateIDRef = rsp.ResolvedReference

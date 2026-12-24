@@ -152,6 +152,7 @@ create_origin() {
           select(.name==$zone and .account.id==$account and .status=="active") | .id')
     [[ "$zone_id" =~ ^[a-f0-9]{32}$ ]]
     [[ "$(origin_records)" == '[]' ]] || { echo 'Test DNS name already in use' >&2; return 1; }
+    echo "Temporary origin: DNS $MTLS_TEST_HOST in zone $zone_id and AWS tag TestRun=$run"
 
     install_provider provider-cloudflare-dns
     kubectl create -f - <<'YAML'
@@ -197,11 +198,12 @@ YAML
 }
 
 delete_origin() {
-    # Do not release an address until the authoritative record is gone.
-    kubectl -n "$run" delete "$dns_record" origin --ignore-not-found --timeout=2m || return 1
-    [[ "$(origin_records)" == '[]' ]] || { echo "Check DNS for $MTLS_TEST_HOST" >&2; return 1; }
-    # Allow cached answers to expire while this host still owns its IP.
-    if $published_origin; then sleep 60; fi
+    if $published_origin; then
+        # Allow cached answers to expire while this host still owns its IP.
+        kubectl -n "$run" delete "$dns_record" origin --ignore-not-found --timeout=2m || return 1
+        [[ "$(origin_records)" == '[]' ]] || { echo "Check DNS for $MTLS_TEST_HOST" >&2; return 1; }
+        sleep 60
+    fi
     kubectl -n "$run" delete "$ec2_instance" origin --ignore-not-found --timeout=4m || return 1
     kubectl -n "$run" delete "$ec2_rule" ingress egress --ignore-not-found --timeout=2m || return 1
     kubectl -n "$run" delete "$ec2_group" origin --ignore-not-found --timeout=2m || return 1

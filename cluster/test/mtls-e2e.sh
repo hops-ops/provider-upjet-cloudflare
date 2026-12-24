@@ -143,50 +143,110 @@ leaf_digest() {
     openssl x509 -in "$work/$1.pem" -outform DER | openssl dgst -sha256 -r | cut -d' ' -f1
 }
 
-# Read back the exact ID returned by this run's provider. All writes, including
-# cleanup, go through the Kubernetes managed resources.
+# Use direct deletion only in recovery after the provider is stopped.
 certificate_http() {
-    local id=$1
+    local id=$1 method=${2:-GET}
     [[ "$id" =~ ^[a-fA-F0-9-]{32,36}$ ]] || return 1
     curl --silent --show-error --max-time 15 --config "$work/cloudflare-curl" \
-        --output "$work/certificate-response" --write-out '%{http_code}' \
+        --request "$method" --output "$work/certificate-response" --write-out '%{http_code}' \
         "https://api.cloudflare.com/client/v4/accounts/$account/mtls_certificates/$id"
+}
+
+capture_certificate_id() {
+    local generation=$1 id
+    id=$(kubectl -n "$run" get "$certificates/$generation" --ignore-not-found -o json |
+        jq -r '.metadata.annotations["crossplane.io/external-name"] // empty') || return 1
+    [[ "$id" =~ ^[a-fA-F0-9-]{32,36}$ ]] || return 1
+    printf '%s' "$id" > "$work/$generation.id"
+}
+
+wait_certificate_absent() {
+    local generation=$1 id
+    id=$(cat "$work/$generation.id") || return 1
+    for _ in {1..12}; do
+        if [[ "$(certificate_http "$id")" == 404 ]]; then
+            rm -f "$work/$generation.id" "$work/$generation.pending"
+            return
+        fi
+        sleep 5
+    done
+    echo "Could not confirm deletion of $run-$generation ($id)" >&2
+    return 1
 }
 
 delete_certificate() {
     local generation=$1
     kubectl -n "$run" delete "$certificates" "$generation" --ignore-not-found --timeout=3m || return 1
     if [[ -s "$work/$generation.id" ]]; then
-        for _ in {1..12}; do
-            if [[ "$(certificate_http "$(cat "$work/$generation.id")")" == 404 ]]; then
-                rm "$work/$generation.id"
-                return 0
-            fi
-            sleep 5
-        done
-        echo "Could not confirm deletion of $run-$generation" >&2
-        return 1
+        wait_certificate_absent "$generation"
+    else
+        [[ ! -e "$work/$generation.pending" ]]
     fi
 }
 
 delete_mtls_resources() {
+    local generation result=0
+    for generation in g1 g2; do
+        if [[ ! -s "$work/$generation.id" ]]; then
+            capture_certificate_id "$generation" || true
+        fi
+    done
     kubectl -n "$run" delete "$endpoints" "$probe" --ignore-not-found --timeout=2m &&
         kubectl -n "$run" delete "$scripts" "$probe" --ignore-not-found --timeout=2m &&
         wait_remote_absent "$probe" || return 1
-    local result=0
     delete_certificate g1 || result=1
     delete_certificate g2 || result=1
     return "$result"
 }
 
+recover_remote_mtls() {
+    # The probe name was confirmed unused before this run created it.
+    delete_remote_worker "$probe" || return 1
+    local generation id code result=0
+    for generation in g1 g2; do
+        [[ -e "$work/$generation.pending" || -s "$work/$generation.id" ]] || continue
+        if [[ ! -s "$work/$generation.id" ]]; then
+            result=1
+            continue
+        fi
+        id=$(cat "$work/$generation.id")
+        code=$(certificate_http "$id")
+        if [[ "$code" == 404 ]]; then
+            rm -f "$work/$generation.id" "$work/$generation.pending"
+            continue
+        fi
+        if [[ "$code" != 200 ]] || ! jq -e --arg name "$run-$generation" \
+            '.success and .result.name == $name' "$work/certificate-response" >/dev/null; then
+            echo "Could not verify ownership of certificate $run-$generation ($id)" >&2
+            result=1
+            continue
+        fi
+        certificate_http "$id" DELETE >/dev/null
+        wait_certificate_absent "$generation" || result=1
+    done
+    return "$result"
+}
+
+report_mtls_recovery() {
+    local generation
+    echo "Verify removal of test Worker $probe before deleting its certificates." >&2
+    for generation in g1 g2; do
+        if [[ -s "$work/$generation.id" ]]; then
+            echo "Check test certificate $run-$generation ($(cat "$work/$generation.id"))" >&2
+        else
+            echo "Check test certificate $run-$generation by name" >&2
+        fi
+    done
+}
+
 bind_certificate() {
     local generation=$1 id
+    touch "$work/$generation.pending"
     certificate_manifest "$generation" "$account" | kubectl create -f -
     kubectl -n "$run" wait "$certificates/$generation" --for=condition=Ready --timeout=4m
     kubectl -n "$run" wait "$certificates/$generation" --for=condition=Synced --timeout=1m
-    id=$(kubectl -n "$run" get "$certificates/$generation" -o json |
-        jq -er '.metadata.annotations["crossplane.io/external-name"] | select(type=="string" and length>0)')
-    printf '%s' "$id" > "$work/$generation.id"
+    capture_certificate_id "$generation"
+    id=$(cat "$work/$generation.id")
     [[ "$(certificate_http "$id")" == 200 ]]
     jq -e --arg name "$run-$generation" '.success and .result.name==$name' "$work/certificate-response" >/dev/null
     if [[ "$generation" == g2 ]]; then
@@ -233,6 +293,7 @@ YAML
 
 test_mtls_rotation() {
     remote_absent "$probe" || { echo 'Test Worker name unavailable' >&2; return 1; }
+    echo "Live mTLS fixtures in account $account: Worker $probe and certificates $run-g1 and $run-g2"
     manage_mtls=true
     bind_certificate g1
     enable_endpoint "$probe"

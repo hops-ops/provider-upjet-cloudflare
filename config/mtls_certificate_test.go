@@ -80,6 +80,37 @@ func TestWorkerWithoutMTLSProvider(t *testing.T) {
 	}
 }
 
+func TestWorkerOptionalMTLSCertificateReference(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := mtls.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	client := fake.NewClientBuilder().WithScheme(scheme).Build()
+	script := &workers.Script{ObjectMeta: metav1.ObjectMeta{Namespace: "workers"}}
+	optional, always := xpv2.ResolutionPolicyOptional, xpv2.ResolvePolicyAlways
+	ref := &xpv2.NamespacedReference{Name: "client", Policy: &xpv2.Policy{Resolution: &optional, Resolve: &always}}
+	previousID := "previous-id"
+	script.Spec.ForProvider.Bindings = []workers.BindingsParameters{{CertificateIDRef: ref}}
+	script.Spec.InitProvider.Bindings = []workers.BindingsInitParameters{{CertificateIDRef: ref.DeepCopy(), CertificateID: &previousID}}
+	if err := script.ResolveReferences(t.Context(), client); err != nil {
+		t.Fatal(err)
+	}
+	if fp, ip := script.Spec.ForProvider.Bindings[0], script.Spec.InitProvider.Bindings[0]; fp.CertificateIDRef == nil || ip.CertificateIDRef == nil || fp.CertificateID != nil || ip.CertificateID == nil || *ip.CertificateID != previousID {
+		t.Fatal("an unavailable optional Certificate changed the reference or certificate ID")
+	}
+	certificate := &mtls.Certificate{ObjectMeta: metav1.ObjectMeta{Name: ref.Name, Namespace: script.Namespace}}
+	meta.SetExternalName(certificate, "new-id")
+	if err := client.Create(t.Context(), certificate); err != nil {
+		t.Fatal(err)
+	}
+	if err := script.ResolveReferences(t.Context(), client); err != nil {
+		t.Fatal(err)
+	}
+	if fp, ip := script.Spec.ForProvider.Bindings[0].CertificateID, script.Spec.InitProvider.Bindings[0].CertificateID; fp == nil || ip == nil || *fp != "new-id" || *ip != "new-id" {
+		t.Fatal("binding did not resolve the Certificate after it became available")
+	}
+}
+
 type certificateSecrets struct{ noopSecrets }
 
 func (certificateSecrets) GetSecretValue(_ context.Context, selector xpv2.SecretKeySelector) ([]byte, error) {
