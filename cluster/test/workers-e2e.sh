@@ -6,11 +6,28 @@ set -euo pipefail
 : "${GITHUB_RUN_ID:?}"
 run_worker_lifecycle=${RUN_WORKER_LIFECYCLE:-true}
 [[ "$run_worker_lifecycle" == true || "$run_worker_lifecycle" == false ]]
+run_resource_lifecycle=${RUN_RESOURCE_LIFECYCLE:-false}
+[[ "$run_resource_lifecycle" == true || "$run_resource_lifecycle" == false ]]
+groups=(config workers)
+if $run_resource_lifecycle; then
+    groups+=(zero connectivity r2 dns cloudflare account)
+fi
+package_name() {
+    if [[ "$1" == config ]]; then
+        echo provider-family-cloudflare
+    else
+        echo "provider-cloudflare-$1"
+    fi
+}
 
 host="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 prefix="${PACKAGE_REGISTRY#"$host/"}"
-[[ "$prefix" =~ ^hops-e2e/provider-upjet-cloudflare/$GITHUB_RUN_ID-[1-9][0-9]*$ ]]
+[[ "$prefix" =~ ^hops-e2e/provider-upjet-cloudflare/$GITHUB_RUN_ID-[1-9][0-9]*(-resources)?$ ]]
 run="hops-cf-${prefix##*/}"
+artifact_suffix=""
+if [[ "$prefix" == *-resources ]]; then
+    artifact_suffix="-resources"
+fi
 target="$run-target"
 caller="$run-caller"
 
@@ -55,10 +72,16 @@ delete_managed_workers() {
         kubectl -n "$run" delete "$scripts" "$target" --ignore-not-found --timeout=2m
 }
 
+# Invoked by the parent shell EXIT trap.
+# shellcheck disable=SC2329
 cleanup() {
     local result=$? name repo code
     trap - EXIT
     set +e
+    if [[ -n "${worker_test_pid:-}" ]]; then
+        kill "$worker_test_pid" 2>/dev/null
+        wait "$worker_test_pid" 2>/dev/null
+    fi
     if $manage_workers; then
         if (( result != 0 )); then
             kubectl get providers
@@ -91,16 +114,18 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-for package in provider-family-cloudflare provider-cloudflare-workers; do
+for group in "${groups[@]}"; do
+    package=$(package_name "$group")
     repo="$prefix/$package"
     aws ecr create-repository --repository-name "$repo" --image-tag-mutability IMMUTABLE >/dev/null
     repositories+=("$repo")
 done
 aws ecr get-login-password | jq -Rs --arg host "$host"     '{auths: {($host): {auth: ("AWS:" + rtrimstr("\n") | @base64)}}}' > "$DOCKER_CONFIG/config.json"
-crossplane xpkg push -f "packages/xpkg-config-amd64/provider-family-cloudflare-$VERSION.xpkg" \
-    "$PACKAGE_REGISTRY/provider-family-cloudflare:$VERSION"
-crossplane xpkg push -f "packages/xpkg-workers-amd64/provider-cloudflare-workers-$VERSION.xpkg" \
-    "$PACKAGE_REGISTRY/provider-cloudflare-workers:$VERSION"
+for group in "${groups[@]}"; do
+    package=$(package_name "$group")
+    crossplane xpkg push -f "packages/xpkg-$group-amd64$artifact_suffix/$package-$VERSION.xpkg" \
+        "$PACKAGE_REGISTRY/$package:$VERSION"
+done
 
 publish_bundle() (
     set -euo pipefail
@@ -152,26 +177,22 @@ create_registry_secret() {
         --from-file=.dockerconfigjson="$DOCKER_CONFIG/config.json"
 }
 
+render() {
+    python3 "$(dirname "$0")/render.py" "$@"
+}
+
 install_provider() {
     local package=$1
-    kubectl apply -f - <<YAML
-apiVersion: pkg.crossplane.io/v1
-kind: Provider
-metadata:
-  name: hops-ops-$package
-spec:
-  package: $PACKAGE_REGISTRY/$package:$VERSION
-  packagePullSecrets:
-    - name: ecr-pull
-YAML
+    render provider "package=$package" "image=$PACKAGE_REGISTRY/$package:$VERSION" | kubectl apply -f -
     kubectl wait "provider.pkg/hops-ops-$package" --for=condition=Healthy --timeout=5m
 }
 
 create_registry_secret crossplane-system
-install_provider provider-family-cloudflare
-install_provider provider-cloudflare-workers
+for group in "${groups[@]}"; do
+    install_provider "$(package_name "$group")"
+done
 
-if [[ "$run_worker_lifecycle" == false ]]; then
+if ! $run_worker_lifecycle && ! $run_resource_lifecycle; then
     echo 'Verified both provider packages installed from private ECR.'
     exit 0
 fi
@@ -194,7 +215,7 @@ printf 'header = "Authorization: Bearer %s"\n' "$CLOUDFLARE_TEST_API_TOKEN" > "$
 unset CLOUDFLARE_TEST_API_TOKEN
 [[ "$(cloudflare_request GET '')" == 200 ]]
 jq -e '.success == true' "$work/cloudflare-response" >/dev/null
-if ! remote_absent "$target" || ! remote_absent "$caller"; then
+if $run_worker_lifecycle && { ! remote_absent "$target" || ! remote_absent "$caller"; }; then
     echo "Could not confirm both test Worker names are unused" >&2
     exit 1
 fi
@@ -202,20 +223,12 @@ fi
 kubectl create namespace "$run"
 create_registry_secret "$run"
 kubectl -n "$run" create secret generic cloudflare --from-file=credentials="$work/credentials.json"
-kubectl apply -f - <<YAML
-apiVersion: upjet-cloudflare.m.upbound.io/v1beta1
-kind: ProviderConfig
-metadata:
-  name: e2e
-  namespace: $run
-spec:
-  credentials:
-    source: Secret
-    secretRef:
-      name: cloudflare
-      namespace: $run
-      key: credentials
-YAML
+render provider-config "namespace=$run" | kubectl apply -f -
+
+if ! $run_worker_lifecycle; then
+    python3 "$(dirname "$0")/resources-e2e.py" "$run" "$work/credentials.json" "$account" "$subdomain"
+    exit 0
+fi
 
 scripts=scripts.workers.upjet-cloudflare.m.upbound.io
 endpoints=scriptsubdomains.workers.upjet-cloudflare.m.upbound.io
@@ -256,36 +269,18 @@ apply_script() {
         source=$(printf 'export default { fetch() { return new Response("module-%s", { headers: { "Cache-Control": "no-store" } }) } }' "$release")
     fi
 
-    jq -n --arg ns "$run" --arg name "$name" --arg account "$account" --arg ref "$ref" \
-        --arg source "$source" --arg target "$target" --arg caller "$caller" \
-        --argjson serviceRef "$service_ref_enabled" '
-        {
-          apiVersion: "workers.upjet-cloudflare.m.upbound.io/v1alpha1",
-          kind: "Script",
-          metadata: {name: $name, namespace: $ns},
-          spec: {
-            providerConfigRef: {kind: "ProviderConfig", name: "e2e"},
-            forProvider: {
-              accountId: $account,
-              scriptName: $name,
-              compatibilityDate: "2025-02-14"
-            }
-          }
-        } |
-        if $ref != "" then
-            .spec.artifact = {ref: $ref, pullSecretRef: {name: "ecr-pull"}}
-        else
-            .spec.forProvider += {
-              content: $source, mainModule: "worker.js", contentType: "application/javascript+module"
-            }
-        end |
-        if $name == $caller then
-            .spec.forProvider.bindings = [
-              {name: "CALLBACK", type: "service"} +
-              (if $serviceRef then {serviceRef: {name: $target, policy: {resolve: "Always"}}}
-               else {service: $target} end)
-            ]
-        else . end
+    # Older provider versions use inline source or a literal service name.
+    render "workers/${name#"$run-"}" "namespace=$run" "account=$account" "ref=$ref" |
+        jq --arg source "$source" --argjson serviceRef "$service_ref_enabled" '
+            if .spec.artifact.ref == "" then
+                del(.spec.artifact) |
+                .spec.forProvider += {
+                    content: $source, mainModule: "worker.js", contentType: "application/javascript+module"
+                }
+            else . end |
+            if ($serviceRef | not) and .spec.forProvider.bindings then
+                .spec.forProvider.bindings[0] |= (.service = .serviceRef.name | del(.serviceRef))
+            else . end
         ' | kubectl apply -f -
     if $artifact_enabled; then
         kubectl -n "$run" wait "$scripts/$name" \
@@ -297,22 +292,7 @@ apply_script() {
 
 enable_endpoint() {
     local name=$1
-    kubectl apply -f - <<YAML
-apiVersion: workers.upjet-cloudflare.m.upbound.io/v1alpha1
-kind: ScriptSubdomain
-metadata:
-  name: $name
-  namespace: $run
-spec:
-  providerConfigRef:
-    kind: ProviderConfig
-    name: e2e
-  forProvider:
-    accountId: "$account"
-    scriptName: $name
-    enabled: true
-    previewsEnabled: false
-YAML
+    render workers/subdomain "namespace=$run" "account=$account" "name=$name" | kubectl apply -f -
     kubectl -n "$run" wait "$endpoints/$name" --for=condition=Ready --timeout=4m
     kubectl -n "$run" wait "$endpoints/$name" --for=condition=Synced --timeout=4m
 }
@@ -335,27 +315,119 @@ expect_http() {
 check_release() {
     local release=$1
     expect_http "$caller" /module "module-$release"
+    expect_http "$target" /module "module-$release"
     if $artifact_enabled; then
         expect_http "$target" /test.txt "asset-$release"
     fi
 }
 
-apply_script "$target" v1
-apply_script "$caller" caller
-enable_endpoint "$target"
-enable_endpoint "$caller"
-check_release v1
+# Run the public Worker fixture in a separate shell so a failed assertion
+# still allows independent resource cases to report their results.
+(
+    trap - EXIT INT TERM
+    trap 'if [[ -n "${probe_pid:-}" ]]; then kill "$probe_pid" 2>/dev/null || true; wait "$probe_pid" 2>/dev/null || true; fi' EXIT
+    apply_script "$target" v1
+    apply_script "$caller" caller
+    enable_endpoint "$target"
+    enable_endpoint "$caller"
+    check_release v1
 
-apply_script "$target" v2
-check_release v2
+    # Wait for a stable endpoint before measuring availability during the upgrade.
+    # Use a fixed URL and a no-store response to avoid measuring first-use edge
+    # propagation or a cached response as a deployment outage.
+    probe_url="https://$caller.$subdomain.workers.dev/module?e2e=availability-$run"
+    stable=0
+    for _ in {1..30}; do
+        response=$(curl -fsS --max-time 8 "$probe_url") || response=""
+        if [[ "$response" == module-v1 ]]; then
+            stable=$((stable + 1))
+            if (( stable >= 3 )); then
+                break
+            fi
+        else
+            stable=0
+        fi
+        sleep 3
+    done
+    if (( stable < 3 )); then
+        echo 'Caller did not reach a stable baseline for the rollout probe' >&2
+        exit 1
+    fi
+    # Both versions are valid while the edge converges. Sample continuously
+    # and require bounded recovery followed by stable v2 responses.
+    bash "$(dirname "$0")/rollout-probe.sh" "$probe_url" "$work" &
+    probe_pid=$!
+    apply_script "$target" v2
+    check_release v2
+    touch "$work/upgrade-finished"
+    probe_result=0
+    wait "$probe_pid" || probe_result=$?
+    unset probe_pid
 
-apply_script "$target" v1
-check_release v1
+    echo 'Restarting the Workers controller before rollback'
+    controller=$(kubectl -n crossplane-system get deployments -o json | jq -er '
+        [.items[] | select(any(.metadata.ownerReferences[]?; .kind == "ProviderRevision" and
+          (.name | startswith("hops-ops-provider-cloudflare-workers-")))) | .metadata.name]
+        | if length == 1 then .[0] else error("Expected one Workers controller deployment") end
+    ')
+    kubectl -n crossplane-system rollout restart "deployment/$controller"
+    kubectl -n crossplane-system rollout status "deployment/$controller" --timeout=3m
+    check_release v2
+    apply_script "$target" v1
+    check_release v1
+
+    if jq -e '.forProvider.properties.placement.properties | has("target")' <<< "$schema" >/dev/null; then
+        wait_placement() {
+            local expected=$1
+            for _ in {1..30}; do
+                if [[ "$(cloudflare_request GET "$target/settings")" == 200 ]] &&
+                    jq -e --arg expected "$expected" '
+                        (.result.placement.mode // "") == $expected and
+                        ($expected == "" or any(.result.placement.target[]?; .region == "aws:us-east-1") or
+                          .result.placement.region == "aws:us-east-1")
+                    ' "$work/cloudflare-response" >/dev/null; then
+                    echo "Verified Worker placement mode '${expected:-off}'"
+                    return 0
+                fi
+                sleep 5
+            done
+            echo "Worker placement did not converge to '$expected'" >&2
+            jq -c '{placement: .result.placement, errors: [.errors[]? | .code]}' "$work/cloudflare-response" >&2
+            return 1
+        }
+        kubectl -n "$run" patch "$scripts" "$target" --type merge -p \
+            '{"spec":{"forProvider":{"placement":{"mode":"targeted","target":[{"region":"aws:us-east-1"}]}}}}'
+        wait_placement targeted
+        check_release v1
+        kubectl -n "$run" patch "$scripts" "$target" --type merge -p \
+            '{"spec":{"forProvider":{"placement":null}}}'
+        wait_placement ""
+        check_release v1
+    fi
+    exit "$probe_result"
+
+) &
+worker_test_pid=$!
+worker_result=0
+wait "$worker_test_pid" || worker_result=$?
+unset worker_test_pid
+if (( worker_result != 0 )); then
+    echo "Public Worker lifecycle failed (exit $worker_result)" >&2
+fi
 
 # Artifact deletion must work after the upload credentials have been removed.
 if $artifact_enabled; then
-    kubectl -n "$run" delete secret ecr-pull
+    kubectl -n "$run" delete secret ecr-pull || worker_result=1
 fi
-delete_managed_workers
-wait_remote_absent "$caller"
-wait_remote_absent "$target"
+delete_managed_workers || worker_result=1
+wait_remote_absent "$caller" || worker_result=1
+wait_remote_absent "$target" || worker_result=1
+
+if $run_resource_lifecycle; then
+    resource_result=0
+    python3 "$(dirname "$0")/resources-e2e.py" "$run" "$work/credentials.json" "$account" "$subdomain" || resource_result=$?
+    if (( resource_result != 0 )); then
+        exit "$resource_result"
+    fi
+fi
+exit "$worker_result"

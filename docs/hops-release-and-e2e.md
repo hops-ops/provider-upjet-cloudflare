@@ -2,7 +2,7 @@
 
 ## Package releases
 
-After unit checks and the live Worker suite pass on `main`, the shared vnext workflow pushes a version tag with the repository's write-enabled `DEPLOY_KEY`. The tag workflow publishes the complete provider family for Linux amd64 and arm64 and creates the GitHub release with generated notes. The tag points to the tested commit on `main`.
+After unit checks and the live resource suites pass on `main`, the shared vnext workflow pushes a version tag with the repository's write-enabled `DEPLOY_KEY`. The tag workflow publishes the complete provider family for Linux amd64 and arm64 and creates the GitHub release with generated notes. The tag points to the tested commit on `main`.
 
 | OCI repository | Content |
 | --- | --- |
@@ -30,7 +30,47 @@ Apply the `cloudflare-e2e` label to a same-repository PR to run the live Worker 
 
 The live test creates two Workers and sends a real HTTPS request through the caller to its target. It checks the initial response, changes the target's code, rolls back, then confirms the provider deletes both Workers from Cloudflare. The stock provider uses inline module uploads and a service binding by name. When the installed CRD supports `serviceRef`, the caller uses that reference. When the installed CRD supports `spec.artifact`, the suite publishes OCI bundles to private ECR and also checks multi-module upload, static asset updates, and deletion after removing the registry Secret.
 
-The suite removes its kind cluster and run-specific ECR repositories. Access policies and tunnel traffic are outside this public Worker fixture. For the live phase, grant the dedicated test token Workers Scripts Write.
+The Worker suite waits for a stable baseline and samples HTTP availability throughout an update. Since Script uses the immediate-deploy API, Cloudflare edge routing can return transient errors while propagating the deployment. Every failed sample is logged, and the test fails at 30 seconds of observed interruption, on unexpected successful content, or if the new version cannot stabilize. It also restarts the Workers controller before rolling back, and verifies placement changes and removal through the Cloudflare API when the installed Script supports placement targets. The suite removes its kind cluster and run-specific ECR repositories. The Worker-only phase requires Workers Scripts Write.
+
+## Kubernetes fixtures
+
+The [YAML fixtures](../cluster/test/fixtures/) declare the providers, ProviderConfig, managed resources, Usage, and in-cluster workloads. For example, the [private Worker](../cluster/test/fixtures/private/worker.yaml) references the [Access application](../cluster/test/fixtures/private/application.yaml) and [DirectoryService](../cluster/test/fixtures/private/directory-service.yaml). The [Usage](../cluster/test/fixtures/private/usage.yaml) protects the application during teardown.
+
+The runners render placeholders such as `${namespace}` after parsing YAML, then pipe the resulting objects to `kubectl apply -f -`. They supply generated secrets at runtime, patch resources during lifecycle tests, and set the external name when adopting a retained bucket or route. CI installs PyYAML. To preview a fixture locally without contacting Kubernetes or Cloudflare, run the following from the repository root in a Python virtual environment.
+
+```sh
+python3 -m pip install PyYAML==6.0.3
+python3 cluster/test/render.py r2/bucket namespace=example account=00000000000000000000000000000000 | jq .
+```
+
+## Expanded resource tests
+
+Apply the `cloudflare-resource-e2e` label to a PR in this repository to build and install the family, Workers, Zero Trust, Connectivity, R2, DNS, Cloudflare, and Account packages from the PR commit. The main workflow runs this suite before tagging. The public Worker lifecycle and expanded resource cases run in separate jobs with isolated kind clusters, packages and fixtures. Rerun the failed job to reuse its successful package builds. Both jobs must pass before tagging. The expanded suite continues to independent cases when one fails and verifies Cloudflare deletion.
+
+| Test | Live verification |
+| --- | --- |
+| Account | Observe the test account and compare its name with the API |
+| KV | Create a namespace and key, then read, update and delete the key |
+| R2 | Create a Standard bucket, retain and adopt it, write/read a tiny object through the R2 API and read it from a Worker binding, enable and disable the managed domain, and test a custom domain when a zone is configured |
+| Zero Trust and Connectivity | Create a tunnel and run a connector in kind, resolve a DirectoryService, require a ready Access application before upload, reject unauthenticated HTTPS requests, reach a private origin with a service token and rotate that token |
+| DNS and Routes | Create and update a TXT record and check public DNS, send HTTPS through a Worker Route, retain the route and adopt its zone-qualified ID |
+| Rulesets | Verify redirect and block rules through HTTPS in a previously unused phase entrypoint |
+
+The private Worker test fails immediately on any unauthenticated HTTP 2xx response. A namespaced Crossplane Usage protects the Access application while the Script exists. Cleanup also checks Kubernetes and Cloudflare before removing Access because the fallback API delete bypasses Crossplane. If cleanup cannot confirm Worker deletion, verify that the Worker is gone before manually removing the retained Access application.
+
+The suite needs only a few temporary Workers, a small HTTP origin and connector in kind, a Standard R2 bucket and one KV namespace. Every data operation uses fixed small content. No external origin server or paid infrastructure is provisioned. The zone cases use unique first-level hostnames beginning with `e2e-` so Universal SSL can cover them. They check that the zone belongs to the test account and the hostname is unused. Existing zone phase entrypoint rulesets are left alone, and the corresponding case reports a skip. Expanded runs queue together so that only one run uses the singleton rulesets at a time. A new PR run can queue behind a pending main release.
+
+### Additional test configuration
+
+Set `CLOUDFLARE_TEST_ZONE_NAME` (or `CLOUDFLARE_TEST_ZONE_ID`) as an environment variable in `cloudflare-e2e` for a delegated, active test zone. The test reports skipped zone cases when neither variable is configured. Enable R2 and Zero Trust Free in the dedicated account before running cases that use them. Keep the fixtures within the account's included usage.
+
+For expanded runs, grant `CLOUDFLARE_TEST_API_TOKEN` these permissions in addition to Workers Scripts Write:
+
+- Account Settings Read, Workers KV Storage Write, Workers R2 Storage Write.
+- Access: Apps and Policies Write, Access: Service Tokens Write, Cloudflare Tunnel Write (or Cloudflare One Connectors Write), Connectivity Directory Admin.
+- For the selected test zone: Zone Read, DNS Write, Workers Routes Write, Dynamic URL Redirects Write, and Zone WAF Write.
+
+Use `cloudflare-e2e` when only the Worker lifecycle is needed. Use `cloudflare-resource-e2e` to exercise additional families. If a case fails, consult the job's reported API status codes and fixture cleanup results.
 
 ### Configure the live test
 
@@ -40,8 +80,16 @@ Use the same dedicated Cloudflare account as the [CloudflareWorker configuration
 | --- | --- | --- |
 | `CLOUDFLARE_TEST_ACCOUNT_ID` | Variable | Cloudflare test account ID |
 | `CLOUDFLARE_TEST_WORKERS_SUBDOMAIN` | Variable | The account label in `<label>.workers.dev` |
-| `CLOUDFLARE_TEST_API_TOKEN` | Secret | A token for that account with **Workers Scripts Write** |
+| `CLOUDFLARE_TEST_API_TOKEN` | Secret | Shared live test token with Workers Scripts Write and the additional permissions above for expanded tests |
+
+Both live labels use the same token and receive its full permissions. Use a dedicated test account and zone. Package-only checks receive no Cloudflare token.
 
 The default AWS account is `034489662075` in `us-east-2`. The repository variables `AWS_ACCOUNT_ID` and `AWS_REGION` can select a different Hops test account or region. The `hops-github-actions` role must trust `repo:hops-ops/provider-upjet-cloudflare:environment:cloudflare-e2e`. The suite needs ECR authentication, repository create/delete, and image pull/push under `hops-e2e/provider-upjet-cloudflare/`.
 
-Use the `<run-id>-<run-attempt>` suffix from the workflow to find the ECR repositories and the matching Cloudflare Workers if the runner terminates before cleanup. The job reports failure if Crossplane leaves a Worker behind, even when fallback cleanup removes it.
+Use the `<run-id>-<run-attempt>` suffix for public Worker runs and `<run-id>-<run-attempt>-resources` for expanded runs to find ECR repositories and matching Cloudflare fixtures if the runner terminates before cleanup. The job reports failure if Crossplane leaves a Worker behind, even when fallback cleanup removes it.
+
+### Recover an interrupted run
+
+Search the live job log for `Applying`, `Recovery for`, and `Verified remote deletion`. Match the resource name to the run ID and attempt. Recovery entries give the Cloudflare API paths for resources with known IDs. If a run stopped before ID capture, find the matching name or hostname in the test account and zone. Verify ownership before removing anything. For rulesets, check the run-specific name and rule hostname before deleting by ID. Never delete a phase entrypoint by phase alone.
+
+Check outstanding resources in reverse creation order. Disable the endpoint and confirm the private Worker is gone before removing its Access application and token. Remove the directory service and connector before the tunnel. A tunnel with a `deleted_at` timestamp is already deleted. For R2, remove the domains and probe object before the bucket. Check the original run even if a later attempt passed.

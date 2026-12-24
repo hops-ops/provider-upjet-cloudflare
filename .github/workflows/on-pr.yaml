@@ -15,4 +15,16 @@ jobs:
     uses: ./.github/workflows/provider-e2e.yaml
     secrets: inherit
     with:
-      run-worker-lifecycle: ${{ contains(github.event.pull_request.labels.*.name, 'cloudflare-e2e') }}
+      run-worker-lifecycle: ${{ contains(github.event.pull_request.labels.*.name, 'cloudflare-e2e') || contains(github.event.pull_request.labels.*.name, 'cloudflare-resource-e2e') }}
+      run-resource-lifecycle: false
+
+  resources:
+    if: github.repository == 'hops-ops/provider-upjet-cloudflare' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'cloudflare-resource-e2e')
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/provider-e2e.yaml
+    secrets: inherit
+    with:
+      run-worker-lifecycle: false
+      run-resource-lifecycle: true

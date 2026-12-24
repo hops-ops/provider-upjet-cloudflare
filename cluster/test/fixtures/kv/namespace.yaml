@@ -1,0 +1,12 @@
+apiVersion: workers.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: KvNamespace
+metadata:
+  name: ${namespace}-kv
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    accountId: ${account}
+    title: ${namespace}-kv

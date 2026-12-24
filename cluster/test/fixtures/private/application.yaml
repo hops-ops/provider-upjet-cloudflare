@@ -1,0 +1,25 @@
+apiVersion: zero.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: TrustAccessApplication
+metadata:
+  name: ${namespace}-private-access
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    accountId: ${account}
+    name: ${namespace}-private-access
+    type: self_hosted
+    domain: ${namespace}-private.${subdomain}.workers.dev
+    appLauncherVisible: false
+    policies:
+    - name: service authentication
+      decision: non_identity
+      precedence: 1
+      include:
+      - serviceToken:
+          tokenIdRef:
+            name: ${namespace}-private
+            policy:
+              resolve: Always

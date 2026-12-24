@@ -29,9 +29,21 @@ jobs:
     secrets: inherit
     with:
       run-worker-lifecycle: true
+      run-resource-lifecycle: false
+
+  resources:
+    if: github.repository == 'hops-ops/provider-upjet-cloudflare' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/provider-e2e.yaml
+    secrets: inherit
+    with:
+      run-worker-lifecycle: false
+      run-resource-lifecycle: true
 
   version-and-tag:
-    needs: [checks, live]
+    needs: [checks, live, resources]
     permissions:
       contents: write
       packages: write

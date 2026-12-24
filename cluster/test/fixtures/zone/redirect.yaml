@@ -1,0 +1,25 @@
+apiVersion: cloudflare.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: Ruleset
+metadata:
+  name: ${namespace}-redirect
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    zoneId: ${zone_id}
+    name: ${namespace}-redirect
+    kind: zone
+    phase: http_request_dynamic_redirect
+    rules:
+    - action: redirect
+      enabled: true
+      expression: (http.host eq "${host}" and http.request.uri.path eq "/redirect")
+      description: Disposable provider e2e rule
+      actionParameters:
+        fromValue:
+          statusCode: 302
+          targetUrl:
+            value: https://${host}/target
+          preserveQueryString: false

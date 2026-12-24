@@ -1,0 +1,21 @@
+apiVersion: workers.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: Script
+metadata:
+  name: ${namespace}-storage
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    accountId: ${account}
+    compatibilityDate: '2025-02-14'
+    mainModule: worker.js
+    content: |-
+      export default { async fetch(request, env) { const obj = await env.BUCKET.get("probe.txt"); return new Response(await obj.text()); } };
+    contentType: application/javascript+module
+    bindings:
+    - name: BUCKET
+      type: r2_bucket
+      bucketName: ${namespace}-bucket
+    scriptName: ${namespace}-storage

@@ -1,0 +1,14 @@
+apiVersion: account.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: Account
+metadata:
+  name: ${namespace}
+  namespace: ${namespace}
+  annotations:
+    crossplane.io/external-name: ${account}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider: {}
+  managementPolicies:
+  - Observe

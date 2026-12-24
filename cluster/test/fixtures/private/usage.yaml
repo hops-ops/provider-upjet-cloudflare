@@ -1,0 +1,16 @@
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: ${namespace}-private-access
+  namespace: ${namespace}
+spec:
+  of:
+    apiVersion: zero.upjet-cloudflare.m.upbound.io/v1alpha1
+    kind: TrustAccessApplication
+    resourceRef:
+      name: ${namespace}-private-access
+  by:
+    apiVersion: workers.upjet-cloudflare.m.upbound.io/v1alpha1
+    kind: Script
+    resourceRef:
+      name: ${namespace}-private

@@ -1,0 +1,15 @@
+apiVersion: r2.upjet-cloudflare.m.upbound.io/v1alpha1
+kind: CustomDomain
+metadata:
+  name: ${namespace}-bucket
+  namespace: ${namespace}
+spec:
+  providerConfigRef:
+    kind: ProviderConfig
+    name: e2e
+  forProvider:
+    accountId: ${account}
+    bucketName: ${namespace}-bucket
+    zoneId: ${zone_id}
+    domain: ${host}
+    enabled: true

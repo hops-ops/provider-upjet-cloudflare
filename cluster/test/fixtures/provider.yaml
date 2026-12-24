@@ -1,0 +1,8 @@
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: hops-ops-${package}
+spec:
+  package: ${image}
+  packagePullSecrets:
+    - name: ecr-pull
