@@ -21,6 +21,9 @@ func (mg *Certificate) GetTerraformResourceType() string {
 
 // GetConnectionDetailsMapping for this Certificate
 func (tr *Certificate) GetConnectionDetailsMapping() map[string]string {
+	if tr.Spec.ForProvider.CertificatesSecretRef != nil {
+		return map[string]string{"private_key": "privateKeySecretRef", "certificates": "certificatesSecretRef"}
+	}
 	return map[string]string{"private_key": "privateKeySecretRef"}
 }
 
@@ -40,7 +43,13 @@ func (tr *Certificate) SetObservation(obs map[string]any) error {
 	if err != nil {
 		return err
 	}
-	return json.TFParser.Unmarshal(p, &tr.Status.AtProvider)
+	if err := json.TFParser.Unmarshal(p, &tr.Status.AtProvider); err != nil {
+		return err
+	}
+	if tr.Spec.ForProvider.CertificatesSecretRef != nil {
+		tr.Status.AtProvider.Certificates = nil
+	}
+	return nil
 }
 
 // GetID returns ID of underlying Terraform resource of this Certificate
@@ -120,6 +129,9 @@ func (tr *Certificate) LateInitialize(attrs []byte) (bool, error) {
 	opts := []resource.GenericLateInitializerOption{resource.WithZeroValueJSONOmitEmptyFilter(resource.CNameWildcard)}
 
 	li := resource.NewGenericLateInitializer(opts...)
+	if tr.Spec.ForProvider.CertificatesSecretRef != nil {
+		params.Certificates = nil
+	}
 	return li.LateInitialize(&tr.Spec.ForProvider, params)
 }
 

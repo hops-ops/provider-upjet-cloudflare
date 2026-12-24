@@ -11,6 +11,9 @@ run_resource_lifecycle=${RUN_RESOURCE_LIFECYCLE:-false}
 groups=(config workers)
 if $run_resource_lifecycle; then
     groups+=(zero connectivity r2 dns cloudflare account)
+else
+    # Certificate coverage belongs to the Worker suite.
+    groups+=(mtls)
 fi
 package_name() {
     if [[ "$1" == config ]]; then
@@ -19,6 +22,18 @@ package_name() {
         echo "provider-cloudflare-$1"
     fi
 }
+
+run_mtls_lifecycle=${RUN_MTLS_LIFECYCLE:-false}
+[[ "$run_mtls_lifecycle" == true || "$run_mtls_lifecycle" == false ]]
+# shellcheck source=cluster/test/ec2-origin.sh
+source ./cluster/test/ec2-origin.sh
+provision_origin=false
+manage_origin=false
+if $run_mtls_lifecycle; then
+    [[ "$run_worker_lifecycle" == true && "$run_resource_lifecycle" == false ]]
+    select_origin || { echo "Configure a test host or approve this exact head for temporary EC2" >&2; exit 1; }
+fi
+if $provision_origin; then groups+=(dns); fi
 
 host="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 prefix="${PACKAGE_REGISTRY#"$host/"}"
@@ -38,6 +53,9 @@ mkdir -p "$DOCKER_CONFIG"
 repositories=()
 cluster_created=false
 manage_workers=false
+manage_mtls=false
+# shellcheck source=cluster/test/mtls-e2e.sh
+source ./cluster/test/mtls-e2e.sh
 
 cloudflare_request() {
     local method=$1 path=$2
@@ -65,6 +83,18 @@ wait_remote_absent() {
     return 1
 }
 
+# Used by the EXIT trap and its mTLS recovery path.
+# shellcheck disable=SC2329
+delete_remote_worker() {
+    local name=$1 code
+    if remote_absent "$name"; then return 0; fi
+    code=$(cloudflare_request DELETE "$name") || return 1
+    if [[ "$code" != 200 && "$code" != 202 && "$code" != 204 && "$code" != 404 ]]; then
+        echo "Fallback deletion of $name returned HTTP $code" >&2
+    fi
+    wait_remote_absent "$name"
+}
+
 delete_managed_workers() {
     # Disable the test endpoints before deleting the callers and their target.
     kubectl -n "$run" delete "$endpoints" "$caller" "$target" --ignore-not-found --timeout=2m &&
@@ -75,12 +105,19 @@ delete_managed_workers() {
 # Invoked by the parent shell EXIT trap.
 # shellcheck disable=SC2329
 cleanup() {
-    local result=$? name repo code
+    local result=$? name repo recover_mtls=false
     trap - EXIT
     set +e
     if [[ -n "${worker_test_pid:-}" ]]; then
         kill "$worker_test_pid" 2>/dev/null
         wait "$worker_test_pid" 2>/dev/null
+    fi
+    if $manage_mtls && ! delete_mtls_resources; then
+        result=1
+        recover_mtls=true
+    fi
+    if $manage_origin; then
+        delete_origin || { echo "Recover test DNS $MTLS_TEST_HOST in zone $zone_id before releasing the AWS origin tagged TestRun=$run" >&2; result=1; }
     fi
     if $manage_workers; then
         if (( result != 0 )); then
@@ -93,16 +130,18 @@ cleanup() {
                 # The suite still fails if Crossplane leaves an orphan. Restrict
                 # fallback cleanup to names confirmed absent before testing.
                 result=1
-                code=$(cloudflare_request DELETE "$name")
-                if [[ "$code" != 200 && "$code" != 202 && "$code" != 204 && "$code" != 404 ]]; then
-                    echo "Fallback deletion returned HTTP $code for $name" >&2
-                fi
-                wait_remote_absent "$name"
+                delete_remote_worker "$name"
             fi
         done
     fi
-    if $cluster_created; then
-        kind delete cluster --name "$run" || result=1
+    if $cluster_created && kind delete cluster --name "$run"; then
+        cluster_created=false
+    fi
+    if $cluster_created; then result=1; fi
+    if $recover_mtls; then
+        if $cluster_created || ! recover_remote_mtls; then
+            report_mtls_recovery
+        fi
     fi
     for repo in "${repositories[@]}"; do
         aws ecr delete-repository --repository-name "$repo" --force >/dev/null || result=1
@@ -191,9 +230,13 @@ create_registry_secret crossplane-system
 for group in "${groups[@]}"; do
     install_provider "$(package_name "$group")"
 done
+kubectl create namespace "$run"
+if ! $run_resource_lifecycle; then
+    prepare_mtls
+fi
 
 if ! $run_worker_lifecycle && ! $run_resource_lifecycle; then
-    echo 'Verified both provider packages installed from private ECR.'
+    echo 'Verified family, Workers and mTLS packages plus local certificate issuance.'
     exit 0
 fi
 
@@ -220,7 +263,6 @@ if $run_worker_lifecycle && { ! remote_absent "$target" || ! remote_absent "$cal
     exit 1
 fi
 
-kubectl create namespace "$run"
 create_registry_secret "$run"
 kubectl -n "$run" create secret generic cloudflare --from-file=credentials="$work/credentials.json"
 render provider-config "namespace=$run" | kubectl apply -f -
@@ -413,6 +455,16 @@ wait "$worker_test_pid" || worker_result=$?
 unset worker_test_pid
 if (( worker_result != 0 )); then
     echo "Public Worker lifecycle failed (exit $worker_result)" >&2
+fi
+
+if ! $run_mtls_lifecycle; then
+    echo 'Live Cloudflare mTLS rotation was not requested.'
+elif (( worker_result != 0 )); then
+    echo 'Skipped live Cloudflare mTLS rotation after the Worker lifecycle failure.' >&2
+else
+    if $provision_origin; then create_origin; fi
+    test_mtls_rotation
+    if $manage_origin; then delete_origin; fi
 fi
 
 # Artifact deletion must work after the upload credentials have been removed.

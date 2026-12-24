@@ -11,8 +11,9 @@ import (
 	reference "github.com/crossplane/crossplane-runtime/v2/pkg/reference"
 	errors "github.com/pkg/errors"
 	v1alpha1 "github.com/wildbitca/provider-upjet-cloudflare/apis/namespaced/account/v1alpha1"
-	v1alpha11 "github.com/wildbitca/provider-upjet-cloudflare/apis/namespaced/connectivity/v1alpha1"
-	v1alpha12 "github.com/wildbitca/provider-upjet-cloudflare/apis/namespaced/zero/v1alpha1"
+	v1alpha12 "github.com/wildbitca/provider-upjet-cloudflare/apis/namespaced/connectivity/v1alpha1"
+	v1alpha11 "github.com/wildbitca/provider-upjet-cloudflare/apis/namespaced/mtls/v1alpha1"
+	v1alpha13 "github.com/wildbitca/provider-upjet-cloudflare/apis/namespaced/zero/v1alpha1"
 	workeraccess "github.com/wildbitca/provider-upjet-cloudflare/config/namespaced/workeraccess"
 	client "sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -70,6 +71,29 @@ func (mg *Script) ResolveReferences(ctx context.Context, c client.Reader) error 
 
 	for i3 := 0; i3 < len(mg.Spec.ForProvider.Bindings); i3++ {
 		rsp, err = r.Resolve(ctx, reference.NamespacedResolutionRequest{
+			CurrentValue: reference.FromPtrValue(mg.Spec.ForProvider.Bindings[i3].CertificateID),
+			Extract:      reference.ExternalName(),
+			Namespace:    mg.GetNamespace(),
+			Reference:    mg.Spec.ForProvider.Bindings[i3].CertificateIDRef,
+			Selector:     mg.Spec.ForProvider.Bindings[i3].CertificateIDSelector,
+			To: reference.To{
+				List:    &v1alpha11.CertificateList{},
+				Managed: &v1alpha11.Certificate{},
+			},
+		})
+		if err != nil {
+			return errors.Wrap(err, "mg.Spec.ForProvider.Bindings[i3].CertificateID")
+		}
+		// Optional resolution can return no value while the Certificate is unavailable.
+		if rsp.ResolvedValue == "" {
+			continue
+		}
+		mg.Spec.ForProvider.Bindings[i3].CertificateID = reference.ToPtrValue(rsp.ResolvedValue)
+		mg.Spec.ForProvider.Bindings[i3].CertificateIDRef = rsp.ResolvedReference
+
+	}
+	for i3 := 0; i3 < len(mg.Spec.ForProvider.Bindings); i3++ {
+		rsp, err = r.Resolve(ctx, reference.NamespacedResolutionRequest{
 			CurrentValue: reference.FromPtrValue(mg.Spec.ForProvider.Bindings[i3].Service),
 			Extract:      reference.ExternalName(),
 			Namespace:    mg.GetNamespace(),
@@ -95,8 +119,8 @@ func (mg *Script) ResolveReferences(ctx context.Context, c client.Reader) error 
 			Reference:    mg.Spec.ForProvider.Bindings[i3].ServiceIDRef,
 			Selector:     mg.Spec.ForProvider.Bindings[i3].ServiceIDSelector,
 			To: reference.To{
-				List:    &v1alpha11.DirectoryServiceList{},
-				Managed: &v1alpha11.DirectoryService{},
+				List:    &v1alpha12.DirectoryServiceList{},
+				Managed: &v1alpha12.DirectoryService{},
 			},
 		})
 		if err != nil {
@@ -113,8 +137,8 @@ func (mg *Script) ResolveReferences(ctx context.Context, c client.Reader) error 
 		Reference:    mg.Spec.ForProvider.AccessApplicationRef,
 		Selector:     mg.Spec.ForProvider.AccessApplicationSelector,
 		To: reference.To{
-			List:    &v1alpha12.TrustAccessApplicationList{},
-			Managed: &v1alpha12.TrustAccessApplication{},
+			List:    &v1alpha13.TrustAccessApplicationList{},
+			Managed: &v1alpha13.TrustAccessApplication{},
 		},
 	})
 	if err != nil {
@@ -123,6 +147,29 @@ func (mg *Script) ResolveReferences(ctx context.Context, c client.Reader) error 
 	mg.Spec.ForProvider.ScriptName = reference.ToPtrValue(rsp.ResolvedValue)
 	mg.Spec.ForProvider.AccessApplicationRef = rsp.ResolvedReference
 
+	for i3 := 0; i3 < len(mg.Spec.InitProvider.Bindings); i3++ {
+		rsp, err = r.Resolve(ctx, reference.NamespacedResolutionRequest{
+			CurrentValue: reference.FromPtrValue(mg.Spec.InitProvider.Bindings[i3].CertificateID),
+			Extract:      reference.ExternalName(),
+			Namespace:    mg.GetNamespace(),
+			Reference:    mg.Spec.InitProvider.Bindings[i3].CertificateIDRef,
+			Selector:     mg.Spec.InitProvider.Bindings[i3].CertificateIDSelector,
+			To: reference.To{
+				List:    &v1alpha11.CertificateList{},
+				Managed: &v1alpha11.Certificate{},
+			},
+		})
+		if err != nil {
+			return errors.Wrap(err, "mg.Spec.InitProvider.Bindings[i3].CertificateID")
+		}
+		// Optional resolution can return no value while the Certificate is unavailable.
+		if rsp.ResolvedValue == "" {
+			continue
+		}
+		mg.Spec.InitProvider.Bindings[i3].CertificateID = reference.ToPtrValue(rsp.ResolvedValue)
+		mg.Spec.InitProvider.Bindings[i3].CertificateIDRef = rsp.ResolvedReference
+
+	}
 	for i3 := 0; i3 < len(mg.Spec.InitProvider.Bindings); i3++ {
 		rsp, err = r.Resolve(ctx, reference.NamespacedResolutionRequest{
 			CurrentValue: reference.FromPtrValue(mg.Spec.InitProvider.Bindings[i3].Service),
@@ -150,8 +197,8 @@ func (mg *Script) ResolveReferences(ctx context.Context, c client.Reader) error 
 			Reference:    mg.Spec.InitProvider.Bindings[i3].ServiceIDRef,
 			Selector:     mg.Spec.InitProvider.Bindings[i3].ServiceIDSelector,
 			To: reference.To{
-				List:    &v1alpha11.DirectoryServiceList{},
-				Managed: &v1alpha11.DirectoryService{},
+				List:    &v1alpha12.DirectoryServiceList{},
+				Managed: &v1alpha12.DirectoryService{},
 			},
 		})
 		if err != nil {
@@ -168,8 +215,8 @@ func (mg *Script) ResolveReferences(ctx context.Context, c client.Reader) error 
 		Reference:    mg.Spec.InitProvider.AccessApplicationRef,
 		Selector:     mg.Spec.InitProvider.AccessApplicationSelector,
 		To: reference.To{
-			List:    &v1alpha12.TrustAccessApplicationList{},
-			Managed: &v1alpha12.TrustAccessApplication{},
+			List:    &v1alpha13.TrustAccessApplicationList{},
+			Managed: &v1alpha13.TrustAccessApplication{},
 		},
 	})
 	if err != nil {
@@ -195,8 +242,8 @@ func (mg *ScriptSubdomain) ResolveReferences(ctx context.Context, c client.Reade
 		Reference:    mg.Spec.ForProvider.AccessApplicationRef,
 		Selector:     mg.Spec.ForProvider.AccessApplicationSelector,
 		To: reference.To{
-			List:    &v1alpha12.TrustAccessApplicationList{},
-			Managed: &v1alpha12.TrustAccessApplication{},
+			List:    &v1alpha13.TrustAccessApplicationList{},
+			Managed: &v1alpha13.TrustAccessApplication{},
 		},
 	})
 	if err != nil {
@@ -212,8 +259,8 @@ func (mg *ScriptSubdomain) ResolveReferences(ctx context.Context, c client.Reade
 		Reference:    mg.Spec.InitProvider.AccessApplicationRef,
 		Selector:     mg.Spec.InitProvider.AccessApplicationSelector,
 		To: reference.To{
-			List:    &v1alpha12.TrustAccessApplicationList{},
-			Managed: &v1alpha12.TrustAccessApplication{},
+			List:    &v1alpha13.TrustAccessApplicationList{},
+			Managed: &v1alpha13.TrustAccessApplication{},
 		},
 	})
 	if err != nil {

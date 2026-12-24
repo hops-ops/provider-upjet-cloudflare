@@ -30,6 +30,9 @@
 // Generate crossplane-runtime methodsets (resource.Claim, etc)
 //go:generate go run -tags generate github.com/crossplane/crossplane-tools/cmd/angryjet generate-methodsets --header-file=../hack/boilerplate.go.txt ./...
 
+// Keep optional Worker certificate bindings across unsuccessful resolutions.
+//go:generate go run ../cmd/generator/main.go --worker-references-only ..
+
 package apis
 
 import (

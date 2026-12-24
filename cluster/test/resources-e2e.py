@@ -379,6 +379,19 @@ class Suite:
             host = f"e2e-{self.namespace.removeprefix('hops-cf-')}-r2.{zone_name}"
             path = base + "/domains/custom/" + host
             self.managed(self.manifest("r2/custom-domain", host=host, zone_id=zone_id), remote=path)
+            domain_status = {}
+
+            def domain_active():
+                nonlocal domain_status
+                domain_status = self.result(path).get("status") or {}
+                return domain_status.get("ownership") == "active" and domain_status.get("ssl") == "active"
+
+            try:
+                eventually("R2 custom domain ownership and SSL activation", domain_active, timeout=600)
+            except RuntimeError as error:
+                raise RuntimeError(
+                    f"{error} (ownership={domain_status.get('ownership')}, SSL={domain_status.get('ssl')})"
+                ) from None
             expect_public("R2 custom domain serves object", f"https://{host}/probe.txt", body=b"r2-probe", timeout=360)
         worker = f"{self.namespace}-storage"
         self.worker(self.manifest("r2/worker"))

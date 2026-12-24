@@ -151,6 +151,74 @@ Worker `Script` resources can select digest-pinned OCI bundles of
 prebuilt modules and static assets with `spec.artifact`. See the
 [bundle format, examples and lifecycle](docs/worker-artifacts.md).
 
+## Worker mTLS certificate bindings
+
+Install the `mtls` sub-provider to upload a certificate and the `workers`
+sub-provider to bind it to a Worker. A namespaced `Certificate`
+(`mtls.upjet-cloudflare.m.upbound.io/v1alpha1`) can use the certificate
+chain and matching private key from a TLS Secret in its namespace:
+
+```yaml
+spec:
+  forProvider:
+    accountId: YOUR_ACCOUNT_ID
+    ca: false
+    certificatesSecretRef:
+      name: client-tls
+      key: tls.crt
+    privateKeySecretRef:
+      name: client-tls
+      key: tls.key
+```
+
+After the certificate is Ready, set a namespaced `Script` binding:
+
+```yaml
+spec:
+  forProvider:
+    bindings:
+    - name: ORIGIN_TLS
+      type: mtls_certificate
+      certificateIdRef:
+        name: client-certificate
+        namespace: certificates
+        policy:
+          resolve: Always
+```
+
+The explicit namespace is optional for references within the Script's
+namespace. A `certificateIdSelector` can select a Certificate by labels.
+An existing literal `certificateId` remains supported without the mTLS
+sub-provider. The Workers controller must have permission to read
+Certificate resources when resolving references.
+
+**Shared clusters** — A reference or selector can name a Certificate in
+another namespace. The Workers controller resolves it with its own
+permissions and does not check that the Script's author can read that
+Certificate. A literal `certificateId` can likewise name any certificate
+on the Cloudflare account. Treat permission to create or update Scripts
+as permission to use every mTLS certificate that the Script's Cloudflare
+credentials can reach. Tenants that must not share certificates need
+separate Cloudflare accounts and credentials.
+
+**Compatibility** — Existing inline `forProvider.certificates` and
+`initProvider.certificates` values continue to work without migration.
+Inline users retain `status.atProvider.certificates`. To use a Secret,
+set `forProvider.certificatesSecretRef` and omit both inline fields.
+The provider keeps the referenced chain out of spec and status.
+Observe-only Certificates can omit both sources.
+
+**Rotation:** changing the certificate chain or private key can require
+replacement in the underlying Cloudflare resource. Upjet protects an
+active resource from destruction during reconciliation. Create a new
+Certificate and Secret for each generation, wait until it is Ready,
+switch the binding to the new Certificate, verify the Worker, then
+retire the old generation. Use `policy.resolve: Always` so the reference
+is resolved again even if the previous certificate ID is already present.
+With `policy.resolution: Optional`, the binding keeps its reference and last
+resolved ID when the Certificate is missing or has no external ID. Use
+`Required` to block reconciliation while the Certificate cannot be resolved.
+
 ## Report a Bug
 
 Open an [issue](https://github.com/wildbitca/provider-upjet-cloudflare/issues).
