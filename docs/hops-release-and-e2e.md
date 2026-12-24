@@ -148,3 +148,60 @@ Use the `<run-id>-<run-attempt>` suffix for public Worker runs and `<run-id>-<ru
 Search the live job log for `Applying`, `Recovery for`, and `Verified remote deletion`. Match the resource name to the run ID and attempt. Recovery entries give the Cloudflare API paths for resources with known IDs. If a run stopped before ID capture, find the matching name or hostname in the test account and zone. Verify ownership before removing anything. For rulesets, check the run-specific name and rule hostname before deleting by ID. Never delete a phase entrypoint by phase alone.
 
 Check outstanding resources in reverse creation order. Disable the endpoint and confirm the private Worker is gone before removing its Access application and token. Remove the directory service and connector before the tunnel. A tunnel with a `deleted_at` timestamp is already deleted. For R2, remove the domains and probe object before the bucket. Check the original run even if a later attempt passed.
+
+### Temporary EC2 origin for the live mTLS test
+
+Use this opt-in when the test account has no Kubernetes cluster reachable
+from Cloudflare. The default kind test still runs privately. The existing
+fixed-host option still works when `MTLS_EC2_APPROVED_SHA` is unset.
+
+The temporary path uses one on-demand `t3.micro`, its encrypted root disk,
+one public IPv4 address, one security group and a short-lived DNS-only
+record. AWS bills for these resources. Certificate issuance uses Let's
+Encrypt TLS-ALPN-01 on port 443 and puts the generated test hostname into
+public certificate transparency logs. Each attempt uses a new name and
+counts against CA issuance limits. Use a dedicated test zone.
+
+#### Before an approved run
+
+1. Review the exact PR head and the base it will run against. Use a trusted
+   same-repository branch. The existing runner role also handles ECR and
+   read-only discovery. The EC2 controller receives a separate OIDC session
+   restricted by region, instance type and run tags. Do not grant AWS
+   credentials to the instance.
+2. Verify the Hops test account in Ohio has the `hops-test` VPC and one
+   `hops-test-public-a` subnet with internet access. The runner needs the
+   public Amazon Linux 2023 AMI parameter. Confirm the configured
+   `CLOUDFLARE_TEST_ZONE_NAME` is an active test zone in the test account,
+   permits Let's Encrypt, and the test token has Zone Read and DNS Edit
+   there alongside the Worker and certificate permissions above.
+3. Only after approval, set the `cloudflare-e2e` environment variable
+   `MTLS_EC2_APPROVED_SHA` to the full lowercase PR head SHA and apply
+   both live test labels. A stale SHA fails closed. The SHA is reusable by
+   subsequent runs of that head, so clear it and remove the labels after
+   the run. A normal PR build or main release cannot activate this path.
+
+The job installs the branch DNS package and Crossplane AWS EC2 provider
+in kind. It creates a security group with TCP 443 ingress and egress, then
+a single instance with no key pair or instance profile. User data contains
+only the run's public CA and hostname. Caddy verifies clients against that
+CA. The Worker must observe both expected fingerprints and the second one
+again after the first certificate is retired.
+
+#### Cleanup and interruptions
+
+The job removes the Worker and client certificates, deletes the DNS record
+through Crossplane and verifies absence through the Cloudflare API before
+requesting instance termination. It then deletes the firewall rules and
+group and checks AWS by run tag. On failure, inspect the job and preserve
+the run ID and attempt. If the runner disappears, the guest schedules a
+shutdown after 55 minutes with instance-initiated termination configured.
+That fallback depends on user data starting. It cannot clean DNS or the
+security group. A hard cancellation can leave billable resources or a
+dangling record.
+
+Check `mtls-<run-id>-<attempt>.<test-zone>` and the AWS `TestRun` tag
+`hops-cf-<run-id>-<attempt>`. Check volumes, the two certificate names
+and the test Workers as well. Recover any leftovers through the approved
+Crossplane cleanup process, starting with DNS. A rerun uses a fresh suffix
+and does not clean the previous attempt.

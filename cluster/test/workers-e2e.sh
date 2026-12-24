@@ -25,11 +25,15 @@ package_name() {
 
 run_mtls_lifecycle=${RUN_MTLS_LIFECYCLE:-false}
 [[ "$run_mtls_lifecycle" == true || "$run_mtls_lifecycle" == false ]]
+# shellcheck source=cluster/test/ec2-origin.sh
+source ./cluster/test/ec2-origin.sh
+provision_origin=false
+manage_origin=false
 if $run_mtls_lifecycle; then
     [[ "$run_worker_lifecycle" == true && "$run_resource_lifecycle" == false ]]
-    : "${MTLS_TEST_HOST:?Set CLOUDFLARE_TEST_MTLS_HOST to the DNS-only test origin}"
-    [[ "$MTLS_TEST_HOST" =~ ^[a-z0-9][a-z0-9.-]+[.][a-z]+$ ]]
+    select_origin || { echo "Configure a test host or approve this exact head for temporary EC2" >&2; exit 1; }
 fi
+if $provision_origin; then groups+=(dns); fi
 
 host="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 prefix="${PACKAGE_REGISTRY#"$host/"}"
@@ -98,6 +102,9 @@ cleanup() {
     fi
     if $manage_mtls; then
         delete_mtls_resources || result=1
+    fi
+    if $manage_origin; then
+        delete_origin || { echo "Check test resources for $run and $MTLS_TEST_HOST" >&2; result=1; }
     fi
     if $manage_workers; then
         if (( result != 0 )); then
@@ -440,7 +447,9 @@ if ! $run_mtls_lifecycle; then
 elif (( worker_result != 0 )); then
     echo 'Skipped live Cloudflare mTLS rotation after the Worker lifecycle failure.' >&2
 else
+    if $provision_origin; then create_origin; fi
     test_mtls_rotation
+    if $manage_origin; then delete_origin; fi
 fi
 
 # Artifact deletion must work after the upload credentials have been removed.
