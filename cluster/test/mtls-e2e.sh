@@ -157,8 +157,33 @@ certificate_request() {
         "https://api.cloudflare.com/client/v4/accounts/$account/mtls_certificates$suffix"
 }
 
+certificate_inventory() {
+    local key=$1 value=$2 code page count pages
+    for page in {1..10}; do
+        code=$(certificate_request GET "?page=$page&per_page=1000") || return 1
+        if [[ "$code" != 200 ]]; then
+            echo "Could not list mTLS certificates (HTTP $code)" >&2
+            return 1
+        fi
+        count=$(jq -er '
+            select(.success == true and (.result | type) == "array") |
+            select(all(.result[]; (.id | type) == "string")) |
+            .result | length' "$work/certificate-response") || return 1
+        jq -c --arg key "$key" --arg value "$value" \
+            '.result[] | select(.[$key] == $value)' "$work/certificate-response" || return 1
+        pages=$(jq -r '.result_info.total_pages // empty' "$work/certificate-response") || return 1
+        if [[ "$pages" =~ ^[0-9]+$ ]]; then
+            if (( page >= pages )); then return 0; fi
+        elif (( count < 1000 )); then
+            return 0
+        fi
+    done
+    echo 'Could not verify mTLS certificate absence within 10 inventory pages' >&2
+    return 1
+}
+
 certificate_absent() {
-    local id=$1 code page count
+    local id=$1 code matches
     code=$(certificate_http "$id") || return 1
     if [[ "$code" == 404 ]]; then return 0; fi
     if [[ "$code" == 200 ]] && jq -e --arg id "$id" \
@@ -167,20 +192,8 @@ certificate_absent() {
     fi
     # The detail endpoint can return other responses after deletion. Require a
     # successful inventory lookup before treating such a response as absence.
-    for page in {1..10}; do
-        code=$(certificate_request GET "?page=$page&per_page=1000") || return 1
-        if [[ "$code" != 200 ]]; then
-            echo "Could not list mTLS certificates (HTTP $code)" >&2
-            return 1
-        fi
-        count=$(jq -er --arg id "$id" '
-            select(.success == true and (.result | type) == "array") |
-            select(all(.result[]; (.id | type) == "string" and .id != $id)) |
-            .result | length' "$work/certificate-response") || return 1
-        if (( count < 1000 )); then return 0; fi
-    done
-    echo 'Could not verify mTLS certificate absence within 10 inventory pages' >&2
-    return 1
+    matches=$(certificate_inventory id "$id") || return 1
+    [[ -z "$matches" ]]
 }
 
 capture_certificate_id() {
@@ -230,16 +243,38 @@ delete_mtls_resources() {
     return "$result"
 }
 
+recover_certificate_id() {
+    local generation=$1 records expected digest record id match=""
+    records=$(certificate_inventory name "$run-$generation") || return 1
+    if [[ -z "$records" ]]; then
+        rm -f "$work/$generation.pending"
+        return
+    fi
+    expected=$(leaf_digest "$generation") || return 1
+    while IFS= read -r record; do
+        digest=$(jq -r '.certificates // empty' <<< "$record" |
+            openssl x509 -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1) || continue
+        [[ "$digest" == "$expected" ]] || continue
+        id=$(jq -er '.id | select(test("^[a-fA-F0-9-]{32,36}$"))' <<< "$record") || return 1
+        [[ -z "$match" ]] || return 1
+        match=$id
+    done <<< "$records"
+    # An earlier job attempt can reuse this name, so require the current leaf too.
+    [[ -n "$match" ]] || return 1
+    printf '%s' "$match" > "$work/$generation.id"
+}
+
 recover_remote_mtls() {
     # The probe name was confirmed unused before this run created it.
     delete_remote_worker "$probe" || return 1
     local generation id code result=0
     for generation in g1 g2; do
         [[ -e "$work/$generation.pending" || -s "$work/$generation.id" ]] || continue
-        if [[ ! -s "$work/$generation.id" ]]; then
+        if [[ ! -s "$work/$generation.id" ]] && ! recover_certificate_id "$generation"; then
             result=1
             continue
         fi
+        [[ -s "$work/$generation.id" ]] || continue
         id=$(cat "$work/$generation.id")
         if certificate_absent "$id"; then
             rm -f "$work/$generation.id" "$work/$generation.pending"

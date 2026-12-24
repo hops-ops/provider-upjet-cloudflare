@@ -31,9 +31,21 @@ certificate_http() {
     fi
 }
 
+inventory_case=empty
 certificate_request() {
     printf 'LIST %s\n' "$2" >> "$work/requests"
-    echo '{"success":true,"result":[]}' > "$work/certificate-response"
+    case "$inventory_case" in
+        denied) echo 403; return ;;
+        present) jq -n --arg id "$first_id" '{success:true,result:[{id:$id}]}' > "$work/certificate-response" ;;
+        previous|rotation)
+            jq -n --arg name "$run-g1" --arg old_id "$first_id" --arg new_id "$second_id" \
+                --rawfile old "$work/previous.pem" --rawfile current "$work/g1.pem" --arg mode "$inventory_case" '
+                {success:true,result:[{id:$old_id,name:$name,certificates:$old}]} |
+                if $mode=="rotation" then .result += [{id:$new_id,name:$name,certificates:$current}] else . end' \
+                > "$work/certificate-response"
+            ;;
+        empty) echo '{"success":true,"result":[]}' > "$work/certificate-response" ;;
+    esac
     echo 200
 }
 
@@ -47,11 +59,19 @@ expected=$(printf 'GET %s\nGET %s\nDELETE %s\nGET %s\nLIST ?page=1&per_page=1000
     "$first_id" "$first_id" "$first_id" "$first_id" "$second_id" "$second_id")
 [[ "$(cat "$work/requests")" == "$expected" ]]
 [[ ! -e "$work/g1.id" && -s "$work/g2.id" && ! -e "$work/deleted-$second_id" ]]
-certificate_request() {
-    jq -n --arg id "$first_id" '{success:true,result:[{id:$id}]}' > "$work/certificate-response"
-    echo 200
-}
+inventory_case=present
 if certificate_absent "$first_id"; then exit 1; fi
-certificate_request() { echo 403; }
+inventory_case=denied
 if certificate_absent "$first_id" 2>/dev/null; then exit 1; fi
+
+for generation in previous g1; do
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$generation" \
+        -keyout "$work/$generation.key" -out "$work/$generation.pem" >/dev/null 2>&1
+done
+inventory_case=previous
+if recover_certificate_id g1; then exit 1; fi
+[[ ! -e "$work/g1.id" ]]
+inventory_case=rotation
+recover_certificate_id g1
+[[ "$(cat "$work/g1.id")" == "$second_id" ]]
 echo 'mTLS API recovery waits for Worker deletion and verifies certificate ownership'

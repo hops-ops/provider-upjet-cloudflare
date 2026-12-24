@@ -124,10 +124,11 @@ with `resolve: Always`, checks the second fingerprint, retires the first
 certificate and checks the second fingerprint again. Cleanup deletes the
 Worker before its active certificate and checks Cloudflare for deletion.
 When managed cleanup fails, CI removes kind, retries Worker deletion through
-the Cloudflare API, then deletes certificates whose captured IDs and names
-match the run. The job still fails. If recovery is incomplete, the log lists
-the Worker and certificate names and any captured certificate IDs. Confirm
-the Worker is absent before removing its certificates.
+the Cloudflare API, then deletes certificates whose IDs and names match the
+run. If an ID is missing, CI checks the run-specific name and leaf fingerprint
+before accepting a match from inventory. The job still fails. If recovery is
+incomplete, the log lists the Worker and certificate names and any captured
+certificate IDs. Confirm the Worker is absent before removing its certificates.
 
 The ordinary Worker suite and main release run include the kind test.
 The live mTLS check fails if its dedicated label is present and its origin is missing.
