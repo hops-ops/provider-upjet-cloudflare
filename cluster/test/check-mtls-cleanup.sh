@@ -22,13 +22,19 @@ certificate_http() {
         touch "$work/deleted-$id"
         echo 200
     elif [[ -e "$work/deleted-$id" ]]; then
-        echo 404
+        echo 400
     else
         local name=unrelated
         if [[ "$id" == "$first_id" ]]; then name="$run-g1"; fi
-        jq -n --arg name "$name" '{success:true,result:{name:$name}}' > "$work/certificate-response"
+        jq -n --arg name "$name" --arg id "$id" '{success:true,result:{name:$name,id:$id}}' > "$work/certificate-response"
         echo 200
     fi
+}
+
+certificate_request() {
+    printf 'LIST %s\n' "$2" >> "$work/requests"
+    echo '{"success":true,"result":[]}' > "$work/certificate-response"
+    echo 200
 }
 
 worker_removed=false
@@ -37,6 +43,15 @@ if recover_remote_mtls; then exit 1; fi
 
 worker_removed=true
 if recover_remote_mtls 2>/dev/null; then exit 1; fi
-[[ "$(cat "$work/requests")" == "$(printf 'GET %s\nDELETE %s\nGET %s\nGET %s' "$first_id" "$first_id" "$first_id" "$second_id")" ]]
+expected=$(printf 'GET %s\nGET %s\nDELETE %s\nGET %s\nLIST ?page=1&per_page=1000\nGET %s\nGET %s' \
+    "$first_id" "$first_id" "$first_id" "$first_id" "$second_id" "$second_id")
+[[ "$(cat "$work/requests")" == "$expected" ]]
 [[ ! -e "$work/g1.id" && -s "$work/g2.id" && ! -e "$work/deleted-$second_id" ]]
+certificate_request() {
+    jq -n --arg id "$first_id" '{success:true,result:[{id:$id}]}' > "$work/certificate-response"
+    echo 200
+}
+if certificate_absent "$first_id"; then exit 1; fi
+certificate_request() { echo 403; }
+if certificate_absent "$first_id" 2>/dev/null; then exit 1; fi
 echo 'mTLS API recovery waits for Worker deletion and verifies certificate ownership'

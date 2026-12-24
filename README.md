@@ -215,9 +215,9 @@ Certificate and Secret for each generation, wait until it is Ready,
 switch the binding to the new Certificate, verify the Worker, then
 retire the old generation. Use `policy.resolve: Always` so the reference
 is resolved again even if the previous certificate ID is already present.
-With `policy.resolution: Optional`, a missing or unready Certificate keeps
-the configured reference and the last resolved ID. Use `Required` to block
-reconciliation while the Certificate cannot be resolved.
+With `policy.resolution: Optional`, the binding keeps its reference and last
+resolved ID when the Certificate is missing or has no external ID. Use
+`Required` to block reconciliation while the Certificate cannot be resolved.
 
 ## Report a Bug
 

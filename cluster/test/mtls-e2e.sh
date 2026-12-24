@@ -147,9 +147,40 @@ leaf_digest() {
 certificate_http() {
     local id=$1 method=${2:-GET}
     [[ "$id" =~ ^[a-fA-F0-9-]{32,36}$ ]] || return 1
+    certificate_request "$method" "/$id"
+}
+
+certificate_request() {
+    local method=$1 suffix=$2
     curl --silent --show-error --max-time 15 --config "$work/cloudflare-curl" \
         --request "$method" --output "$work/certificate-response" --write-out '%{http_code}' \
-        "https://api.cloudflare.com/client/v4/accounts/$account/mtls_certificates/$id"
+        "https://api.cloudflare.com/client/v4/accounts/$account/mtls_certificates$suffix"
+}
+
+certificate_absent() {
+    local id=$1 code page count
+    code=$(certificate_http "$id") || return 1
+    if [[ "$code" == 404 ]]; then return 0; fi
+    if [[ "$code" == 200 ]] && jq -e --arg id "$id" \
+        '.success == true and .result.id == $id' "$work/certificate-response" >/dev/null; then
+        return 1
+    fi
+    # The detail endpoint can return other responses after deletion. Require a
+    # successful inventory lookup before treating such a response as absence.
+    for page in {1..10}; do
+        code=$(certificate_request GET "?page=$page&per_page=1000") || return 1
+        if [[ "$code" != 200 ]]; then
+            echo "Could not list mTLS certificates (HTTP $code)" >&2
+            return 1
+        fi
+        count=$(jq -er --arg id "$id" '
+            select(.success == true and (.result | type) == "array") |
+            select(all(.result[]; (.id | type) == "string" and .id != $id)) |
+            .result | length' "$work/certificate-response") || return 1
+        if (( count < 1000 )); then return 0; fi
+    done
+    echo 'Could not verify mTLS certificate absence within 10 inventory pages' >&2
+    return 1
 }
 
 capture_certificate_id() {
@@ -164,7 +195,7 @@ wait_certificate_absent() {
     local generation=$1 id
     id=$(cat "$work/$generation.id") || return 1
     for _ in {1..12}; do
-        if [[ "$(certificate_http "$id")" == 404 ]]; then
+        if certificate_absent "$id"; then
             rm -f "$work/$generation.id" "$work/$generation.pending"
             return
         fi
@@ -210,13 +241,13 @@ recover_remote_mtls() {
             continue
         fi
         id=$(cat "$work/$generation.id")
-        code=$(certificate_http "$id")
-        if [[ "$code" == 404 ]]; then
+        if certificate_absent "$id"; then
             rm -f "$work/$generation.id" "$work/$generation.pending"
             continue
         fi
-        if [[ "$code" != 200 ]] || ! jq -e --arg name "$run-$generation" \
-            '.success and .result.name == $name' "$work/certificate-response" >/dev/null; then
+        code=$(certificate_http "$id")
+        if [[ "$code" != 200 ]] || ! jq -e --arg name "$run-$generation" --arg id "$id" \
+            '.success and .result.name == $name and .result.id == $id' "$work/certificate-response" >/dev/null; then
             echo "Could not verify ownership of certificate $run-$generation ($id)" >&2
             result=1
             continue
