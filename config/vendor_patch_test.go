@@ -14,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	dnsv1alpha1 "github.com/wildbitca/provider-upjet-cloudflare/apis/namespaced/dns/v1alpha1"
+	workersv1alpha1 "github.com/wildbitca/provider-upjet-cloudflare/apis/namespaced/workers/v1alpha1"
 	zonev1alpha1 "github.com/wildbitca/provider-upjet-cloudflare/apis/namespaced/zone/v1alpha1"
 	"github.com/wildbitca/provider-upjet-cloudflare/config"
 )
@@ -150,5 +151,72 @@ func TestDynamicSettingMainTFHasNoEnvelope(t *testing.T) {
 				t.Fatalf("terraform.tfstate value should still carry {type,value} envelope, got %#v", tfState.Resources[0].Instances[0].Attributes["value"])
 			}
 		})
+	}
+}
+
+// Exercise the vendored Upjet FileProducer that restores a Worker's persisted
+// observation after controller restart. The HCL configuration must be a plain
+// boolean while restored Terraform state must contain exactly one envelope.
+func TestWorkerAssetsFileProducerRestoresLegacyDynamicState(t *testing.T) {
+	fs := afero.Afero{Fs: afero.NewMemMapFs()}
+	account, name := "account-id", "worker"
+	plain := &apiextensionsv1.JSON{Raw: []byte(`true`)}
+	legacy := &apiextensionsv1.JSON{Raw: []byte(`{"type":["object",{"type":"string","value":"bool"}],"value":{"type":"bool","value":true}}`)}
+	worker := &workersv1alpha1.Script{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+		Spec: workersv1alpha1.ScriptSpec{ForProvider: workersv1alpha1.ScriptParameters{
+			AccountID: &account, ScriptName: &name,
+			Assets: &workersv1alpha1.AssetsParameters{Config: &workersv1alpha1.ConfigParameters{RunWorkerFirst: plain}},
+		}},
+		Status: workersv1alpha1.ScriptStatus{AtProvider: workersv1alpha1.ScriptObservation{
+			ID: &name, AccountID: &account, ScriptName: &name,
+			Assets: &workersv1alpha1.AssetsObservation{Config: &workersv1alpha1.ConfigObservation{RunWorkerFirst: legacy}},
+		}},
+	}
+	meta.SetExternalName(worker, name)
+	cfg := config.GetProviderNamespaced().Resources["cloudflare_workers_script"]
+	producer, err := terraform.NewFileProducer(t.Context(), nil, "ws", worker, terraform.Setup{}, cfg, terraform.WithFileSystem(fs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := producer.EnsureTFState(t.Context(), name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := producer.WriteMainTF(); err != nil {
+		t.Fatal(err)
+	}
+	var mainTF struct {
+		Resource map[string]map[string]map[string]any `json:"resource"`
+	}
+	rawMain, err := fs.ReadFile(filepath.Join("ws", "main.tf.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(rawMain, &mainTF); err != nil {
+		t.Fatal(err)
+	}
+	assets := mainTF.Resource["cloudflare_workers_script"][name]["assets"].(map[string]any)
+	if got := assets["config"].(map[string]any)["run_worker_first"]; got != true {
+		t.Fatalf("main.tf.json run_worker_first = %#v, want true", got)
+	}
+	var tfState struct {
+		Resources []struct {
+			Instances []struct {
+				Attributes map[string]any `json:"attributes"`
+			} `json:"instances"`
+		} `json:"resources"`
+	}
+	rawState, err := fs.ReadFile(filepath.Join("ws", "terraform.tfstate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(rawState, &tfState); err != nil {
+		t.Fatal(err)
+	}
+	stateAssets := tfState.Resources[0].Instances[0].Attributes["assets"].(map[string]any)
+	got := stateAssets["config"].(map[string]any)["run_worker_first"]
+	want := map[string]any{"type": "bool", "value": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("restored state run_worker_first = %#v, want %#v", got, want)
 	}
 }
