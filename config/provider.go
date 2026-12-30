@@ -68,6 +68,7 @@ func GetProvider() *ujconfig.Provider {
 
 	fixExamples(pc)
 	configureScriptPlacement(pc)
+	configureScriptAssets(pc)
 	pc.ConfigureResources()
 	return pc
 }
@@ -105,6 +106,7 @@ func GetProviderNamespaced() *ujconfig.Provider {
 
 	fixExamples(pc)
 	configureScriptPlacement(pc)
+	configureScriptAssets(pc)
 	pc.ConfigureResources()
 	return pc
 }
